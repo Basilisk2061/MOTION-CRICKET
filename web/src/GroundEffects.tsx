@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Group, Mesh, MeshBasicMaterial, ShaderMaterial, Vector3 } from 'three'
+import { Mesh, ShaderMaterial, Vector3 } from 'three'
 import type { Delivery } from './delivery'
 import { GAMEPLAY as T, DELIVERY } from './gameplayTuning'
 
@@ -12,13 +12,9 @@ function shadowMaterial() {
 }
 export default function GroundEffects({ game, toe }: { game: Delivery; toe: Vector3 }) {
   const ballShadow = useRef<Mesh>(null), batShadow = useRef<Mesh>(null)
-  const dust = useRef<Group>(null), contact = useRef<Group>(null)
   const materials = useMemo(() => [shadowMaterial(), shadowMaterial()], [])
-  const puffMaterials = useMemo(() => [0, 1].map(() => new MeshBasicMaterial({ color: '#c6b28c', transparent: true, depthWrite: false })), [])
-  const effects = useRef({ bounceId: 0, age: 1, toeAge: 1, grounded: false })
-  useEffect(() => () => { materials.forEach(m => m.dispose()); puffMaterials.forEach(m => m.dispose()) }, [materials, puffMaterials])
-  useFrame((_, dt) => {
-    const e = effects.current
+  useEffect(() => () => materials.forEach(m => m.dispose()), [materials])
+  useFrame(() => {
     const height = Math.max(0, game.position.y - T.groundY - DELIVERY.radius)
     if (ballShadow.current) {
       ballShadow.current.visible = game.visible
@@ -32,31 +28,10 @@ export default function GroundEffects({ game, toe }: { game: Delivery; toe: Vect
       batShadow.current.scale.set(.20 + toeHeight * .22, .30 + toeHeight * .3, 1)
       materials[1].uniforms.opacity.value = .55 / (1 + toeHeight * 2.5)
     }
-    if (game.bounceId !== e.bounceId && dust.current) {
-      e.bounceId = game.bounceId; e.age = 0
-      dust.current.position.copy(game.bouncePosition); dust.current.position.y = T.groundY + .015
-    }
-    if (toeHeight < T.toeContactHeight && !e.grounded && contact.current) {
-      e.toeAge = 0; contact.current.position.set(toe.x, T.groundY + .01, toe.z)
-    }
-    e.grounded = toeHeight < .04
-    e.age += dt; e.toeAge += dt
-    for (const [index, group, age] of [[0, dust.current, e.age], [1, contact.current, e.toeAge]] as const) {
-      if (!group) continue
-      group.visible = age < .35
-      puffMaterials[index].opacity = Math.max(0, 1 - age / .35) * .4
-      group.children.forEach((particle, i) => {
-        const angle = i * 2.4
-        particle.position.set(Math.cos(angle) * age * .5, Math.sin(age / .35 * Math.PI) * .06, Math.sin(angle) * age * .5)
-        particle.scale.setScalar(.015 + age * .08)
-      })
-    }
   })
   return <>
     <mesh ref={ballShadow} rotation={[-Math.PI / 2, 0, 0]} material={materials[0]}><planeGeometry args={[2, 2]} /></mesh>
     <mesh ref={batShadow} rotation={[-Math.PI / 2, 0, 0]} material={materials[1]}><planeGeometry args={[2, 2]} /></mesh>
-    {[dust, contact].map((ref, j) => <group ref={ref} key={j} visible={false}>
-      {Array.from({ length: 7 }, (_, i) => <mesh key={i} material={puffMaterials[j]}><sphereGeometry args={[1, 5, 4]} /></mesh>)}
-    </group>)}
   </>
 }
+

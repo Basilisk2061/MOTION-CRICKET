@@ -56,6 +56,16 @@ temp/
 .cache/
 *.tmp
 
+# Local character development and reference assets
+/Models/
+/reference image/
+
+# Generated Windows tracker distributables
+/cv/**/MotionCricketTracker.exe
+/cv/**/MotionCricketTracker-Windows.zip
+/MotionCricketTracker.exe
+/MotionCricketTracker-Windows.zip
+
 # Local tuning-session reports (keep required regression baselines/tests)
 web/tests/delivery-tuning-report.md
 web/tests/spin-bounce-report.md

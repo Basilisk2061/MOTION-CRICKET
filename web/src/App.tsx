@@ -36,11 +36,13 @@ import {
 import { bowlerPose } from './bowling'
 
 import Bowler from './Bowler'
+import { ballSocketOwner, type VisualBallSocket } from './characterBall'
 
 import Stadium from './Stadium'
 import Wicket from './Wicket'
 
 import GroundEffects from './GroundEffects'
+import StadiumParticles from './StadiumParticles'
 
 import WicketKeeper from './WicketKeeper'
 
@@ -78,7 +80,6 @@ import { requestBowl } from './requestBowl'
 import { GameModes, type GameMode } from './gameMode'
 import ModeOverlay from './ModeOverlay'
 import MainMenu from './MainMenu'
-import GameMenu from './GameMenu'
 import BowlingLab from './BowlingLab'
 import BattingHud from './BattingHud'
 import { HELP_KEYS, hasSeen, battingFeedback } from './battingHelp'
@@ -89,6 +90,9 @@ import { ReplaySession } from './replayPlayback'
 import ReplayDirector from './ReplayDirector'
 import ReplayOverlay from './ReplayOverlay'
 
+// The fielding return and the throw animation aim at the same crease point.
+const FIELD_RETURN_TARGET = new Vector3(0, 1, .87)
+const BATSMAN_FACING_TARGET = new Vector3(...BASE_RIGHT_HAND_POSITION)
 
 const EYES = new Vector3(
   0,
@@ -165,6 +169,15 @@ function Play({
 
   const ball =
     useRef<Mesh>(null)
+  const ballSocket = useRef<VisualBallSocket | null>(null)
+  const ballHandoff = useMemo(() => ({
+    owner: null as string | null, position: new Vector3(), offset: new Vector3(), initialized: false,
+  }), [])
+  const pauseCharacters = () => suspendRef.current || replay.blocked
+  const reportSocket = (owner: string, position: Vector3) => {
+    if (owner === ballSocketOwner(game.released, game.fieldingHeld, fielding.activeFielder?.id,
+      game.match.held, game.fieldingReturn)) ballSocket.current = { owner, position }
+  }
   const replayBowler=useRef<Group>(null),replayKeeper=useRef<Group>(null),replayFielders=useRef<Group>(null),replayWicket=useRef<Group>(null)
   const replayEffects=useRef<Group>(null),replayTrail=useRef<Group>(null),replayGround=useRef<Group>(null)
 
@@ -1125,7 +1138,7 @@ game.step(
       }
       if(game.fieldingHeld && fieldingUpdate.collected && !game.match.result) {
         game.match.finalizeDistance()
-        const destination=new Vector3(0,1,.87)
+        const destination=FIELD_RETURN_TARGET.clone()
         const seconds=Math.max(.25,game.position.distanceTo(destination)/FIELDING.THROW_SPEED)
         const velocity=destination.clone().sub(game.position).divideScalar(seconds)
         velocity.y+=.5*DELIVERY.gravity*seconds
@@ -1157,9 +1170,6 @@ if (modes.consume(game.match, game.state === 'COMPLETE' || game.state === 'READY
     // BALL RENDERING
     // ==========================================================
 
-    ball.current.position.copy(
-      game.position,
-    )
     if (axes) fielding.finishDebugFrame(game.position)
 
 
@@ -1338,6 +1348,28 @@ if (modes.consume(game.match, game.state === 'COMPLETE' || game.state === 'READY
 
   }, -1)
 
+  // After the mixers and before replay capture, move only the one visible ball.
+  useFrame((_, dt) => {
+    const mesh = ball.current
+    if (!mesh || pauseCharacters()) return
+    const socket = ballSocket.current
+    ballSocket.current = null
+    const owner = socket?.owner ?? null
+    const target = socket?.position ?? game.position
+    if (!mesh.visible || !ballHandoff.initialized || (game.state === 'READY' && owner === 'bowler')) {
+      ballHandoff.offset.set(0, 0, 0)
+    } else if (owner !== ballHandoff.owner && ballHandoff.owner !== 'bowler') {
+      ballHandoff.offset.copy(ballHandoff.position).sub(target)
+      // Carry only the handoff discrepancy into flight, not ongoing smoothing.
+      if (!owner) ballHandoff.offset.addScaledVector(game.velocity, Math.min(dt, .05))
+    }
+    ballHandoff.offset.multiplyScalar(Math.exp(-dt / .045))
+    mesh.position.copy(target).add(ballHandoff.offset)
+    ballHandoff.position.copy(mesh.position)
+    ballHandoff.owner = owner
+    ballHandoff.initialized = mesh.visible
+  }, .5)
+
 
   // ============================================================
   // 3D OBJECTS
@@ -1411,16 +1443,26 @@ if (modes.consume(game.match, game.state === 'COMPLETE' || game.state === 'READY
 
       <group ref={replayBowler}><Bowler
         game={game}
+        paused={pauseCharacters}
+        onSocket={position => reportSocket('bowler', position)}
       /></group>
 
 
       <group ref={replayKeeper}><WicketKeeper
         keeper={keeper}
+        paused={pauseCharacters}
+        held={() => game.match.held && !game.fieldingHeld && !game.fieldingReturn}
+        onSocket={position => reportSocket('keeper', position)}
       /></group>
 
 
       <group ref={replayFielders}><Fielders
         fielding={fielding}
+        batsman={BATSMAN_FACING_TARGET}
+        ball={game.position}
+        returnTarget={FIELD_RETURN_TARGET}
+        paused={pauseCharacters}
+        onSocket={reportSocket}
       /></group>
       {axes && <FieldingDebug fielding={fielding} game={game} />}
       <FieldMap fielding={fielding} keeper={keeper} tactics={tactics} debug={axes} />
@@ -1436,7 +1478,7 @@ if (modes.consume(game.match, game.state === 'COMPLETE' || game.state === 'READY
       <group ref={replayGround}><GroundEffects
         game={game}
         toe={debug.toe}
-      /></group>
+      /><StadiumParticles game={game} players={[replayBowler,replayKeeper,replayFielders]} paused={pauseCharacters} /></group>
       <ReplayDirector game={game} score={session} replay={replay} suspended={suspended}
         roots={[bat,ball,replayBowler,replayKeeper,replayFielders,replayWicket]}
         hidden={[replayEffects,replayTrail,replayGround]}/>
@@ -1644,10 +1686,9 @@ export default function App() {
   }
   return (
     <main className="batting-view">
-      {!onboarding && <GameMenu onSuspend={value=>{feed.bowlRequests.current=0;feed.publishBowlReady(false,performance.now());setHelpPaused(value)}} onMainMenu={()=>{setHelpPaused(false);changeMode()}}/>}
       {onboarding?<div className="batting-preplay" aria-hidden="true"><span>Motion Cricket</span><div className="preplay-crease"/></div>:<Canvas
         frameloop={helpPaused?'never':'always'}
-        shadows
+        shadows="percentage"
 
         dpr={[
           1,
@@ -1691,6 +1732,7 @@ export default function App() {
 
       <>
       <BattingHud modes={modes} game={game} beginner={beginner}
+        onMainMenu={changeMode}
         onAssist={value=>{setBeginner(value);game.beginner=value}}
         phoneStatus={status} calibrated={!!imu?.calibrated} debug={axes}
         webcamConnected={feed.display.connected&&!feed.display.stale} webcamCalibrated={!!feed.display.message?.calibrated}
@@ -1708,7 +1750,7 @@ export default function App() {
           </p>
           <p>Bowler: {game.plan?.bowler ?? session.bowlerType} | Delivery: {game.plan?.variation ?? '--'}<br />Speed: {game.plan?.speed.toFixed(2) ?? '--'} units/s | Line: {game.plan?.targetX.toFixed(2) ?? '--'} | Length: {game.plan?.bounceZ.toFixed(2) ?? '--'}<br />Swing: {game.plan?.swingAcceleration.toFixed(2) ?? '--'} | Turn: {game.plan?.spinImpulse.toFixed(2) ?? '--'} | Forward: {game.plan?.forwardImpulse.toFixed(2) ?? '--'}
           </p>
-          <p>Contact: {game.quality ?? '--'} | Speed: {game.match.contactSpeed.toFixed(2)} | Omega: {game.match.omega.toFixed(2)}<br />Exit: {game.match.exitSpeed.toFixed(2)} | Vertical: {game.match.launchY.toFixed(2)} | Launch: {game.match.launchAngle.toFixed(1)}°<br />First bounce: {game.match.firstBounceDistance?.toFixed(1) ?? '--'} | Result: {game.match.result ?? '--'}</p>
+          <p>Contact: {game.quality ?? '--'} | Speed: {game.match.contactSpeed.toFixed(2)} | Omega: {game.match.omega.toFixed(2)}<br />Exit: {game.match.exitSpeed.toFixed(2)} | Vertical: {game.match.launchY.toFixed(2)} | Launch: {game.match.launchAngle.toFixed(1)}Â°<br />First bounce: {game.match.firstBounceDistance?.toFixed(1) ?? '--'} | Result: {game.match.result ?? '--'}</p>
 
           <p>
             WebSocket:{' '}
@@ -2054,7 +2096,7 @@ export default function App() {
             {game.state ===
             'READY'
 
-              ? 'SPACE · Next delivery'
+              ? 'SPACE Â· Next delivery'
 
               : game.outcome ===
                 'MISSED'
@@ -2072,10 +2114,10 @@ export default function App() {
           T.qualitySeconds &&
         game.camera ===
           'BALL_FOLLOW' && (
-          <div className="hit-quality">
+          <div key={session.totalLegalBalls + ":timing"} className={`hit-quality is-timing ${game.quality === 'SWEET' ? 'is-sweet' : ''}`} role="status">
             {game.quality ===
             'SWEET'
-              ? 'SWEET!'
+              ? 'SWEET TIMING'
               : game.quality}
             <small className="feedback-detail">{battingFeedback(game)?.detail}</small>
 
@@ -2099,30 +2141,13 @@ export default function App() {
         game.state !==
           'READY' && (
           <div
-            className="hit-quality"
-
-            style={{
-              top: '34%',
-              fontSize: 30,
-            }}
+            key={session.totalLegalBalls + ':' + game.match.result}
+            role="status"
+            className={`hit-quality ${['BOWLED','CAUGHT','CAUGHT BEHIND'].includes(game.match.result) ? 'is-wicket' :
+              game.match.result === 'FOUR' ? 'is-four' : game.match.result === 'SIX' ? 'is-six' :
+                game.match.result === 'DOT' ? 'is-dot' : ''}`}
           >
-            {game.match.result ===
-              'BOWLED' ||
-             game.match.result ===
-              'CAUGHT' ||
-            game.match.result ===
-              'CAUGHT BEHIND'
-
-              ? `OUT — ${game.match.result}`
-
-              : game.match.result ===
-                    'FOUR' ||
-                  game.match.result ===
-                    'SIX'
-
-                ? `${game.match.result}!`
-
-                : game.match.result}
+            {game.match.result === 'DOT' ? 'DOT BALL' : game.match.result}
             <small className="feedback-detail">{battingFeedback(game)?.detail}</small>
           </div>
         )}

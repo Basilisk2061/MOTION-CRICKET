@@ -20,7 +20,7 @@ for(const x of [0,-.8,.8]){
  if(x)assert(c.moved>.05,'actual normal lateral movement')
  assert(!c.dived,'modest normal delivery does not require dramatic dive')
 }
-const wide=finish(fixture(5));assert(!wide.game.match.held);assert(wide.moved>.1,'wide ball attempted, not magnetic')
+const wide=finish(fixture(5));assert(!wide.game.match.held);assert.equal(wide.moved,0,'keeper stays planted for a ball outside reach')
 const high=finish(fixture(.4,1.85,8,1,-.65));assert(high.game.match.held,'reachable high take')
 const low=finish(fixture(.4,.15,12,0,-.65));assert(low.game.match.held,'low gather inside unchanged glove radius')
 const recovering=fixture(-.8)
@@ -30,7 +30,7 @@ const bowled=finish(fixture(0,.3,12,0,-2));assert.equal(bowled.game.match.result
 const tooHigh=finish(fixture(.4,4,20,0,-.65));assert(!tooHigh.game.match.held)
 // Incoming movement toward +X cannot continue after an actual trajectory change to -X.
 const redirect=fixture(1.1,1,8,2,-3)
-for(let i=0;i<20;i++)frame(redirect)
+for(let i=0;i<46;i++)frame(redirect)
 assert(redirect.keeper.position.x>0);assert.equal(redirect.keeper.mode,'NORMAL_KEEPING')
 const frozen=redirect.keeper.position.clone(),oldGloves=redirect.keeper.reach.clone()
 redirect.game.outcome='HIT';redirect.game.state='HIT';redirect.game.camera='BALL_FOLLOW'
@@ -42,9 +42,13 @@ for(let i=0;i<13;i++){
  assert(redirect.keeper.reach.distanceTo(oldGloves)<1e-10,'cancel old normal glove target')
  assert(!redirect.keeper.catchActive);assert(!redirect.keeper.state.startsWith('DIVE'))
 }
-for(let i=0;i<8;i++)frame(redirect)
+let reacted=false
+for(let i=0;i<48;i++){
+ frame(redirect)
+ reacted ||= redirect.keeper.state.startsWith('DIVE')||redirect.keeper.state==='MOVING'
+}
 assert(redirect.keeper.position.x<frozen.x,'react toward opposite edge only after delay')
-assert(redirect.keeper.state.startsWith('DIVE')||redirect.keeper.state==='MOVING')
+assert(reacted,'keeper shuffles or dives during the interception window')
 finish(redirect);assert.equal(redirect.game.match.result,'CAUGHT BEHIND','transition retains genuine reachable edge catch')
 // Prediction activates on the observed incoming delivery, never on a future edge.
 const normal=fixture(.8)

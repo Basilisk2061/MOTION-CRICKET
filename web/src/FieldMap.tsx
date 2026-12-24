@@ -14,15 +14,15 @@ export default function FieldMap({fielding,keeper,tactics,debug}:{fielding:Field
     svg.setAttribute('viewBox','0 0 100 112');svg.setAttribute('aria-label','Live cricket field positions');svg.setAttribute('role','img')
     svg.classList.add('live-field-map')
     const add=(name:string,attrs:Record<string,string>)=>{const node=document.createElementNS(ns,name);Object.entries(attrs).forEach(([k,v])=>node.setAttribute(k,v));svg.appendChild(node);return node}
-    add('ellipse',{cx:'50',cy:'50',rx:'46',ry:'46',fill:'#193d2c',stroke:'#eeeeee','stroke-width':'.8'})
-    add('ellipse',{cx:'50',cy:'50',rx:'27',ry:'30',fill:'none',stroke:'#b8c6a4','stroke-width':'.4','stroke-dasharray':'1.2 1.5'})
-    add('rect',{x:'47.5',y:'33',width:'5',height:'27',fill:'#bc9f69'})
-    add('circle',{cx:'50',cy:'60',r:'1.5',fill:'#fff'})
+    add('ellipse',{cx:'50',cy:'50',rx:'46',ry:'46',fill:'#141414', 'fill-opacity':'.87',stroke:'#f5f5f5','stroke-width':'.8'})
+    add('ellipse',{cx:'50',cy:'50',rx:'27',ry:'30',fill:'none',stroke:'#777777','stroke-width':'.4','stroke-dasharray':'1.2 1.5'})
+    add('rect',{x:'47.5',y:'33',width:'5',height:'27',fill:'#575757'})
+    add('circle',{cx:'50',cy:'60',r:'1.9',fill:'#C5F542'})
     add('line',{x1:'44',x2:'56',y1:'60',y2:'60',stroke:'#ffffff','stroke-width':'.7'})
     const top=add('text',{x:'50',y:'30',fill:'#eee','text-anchor':'middle','font-size':'4'});top.textContent='BOWLER'
     const bottom=add('text',{x:'50',y:'68',fill:'#eee','text-anchor':'middle','font-size':'4'});bottom.textContent='BATSMAN'
     label.current=add('text',{x:'50',y:'106',fill:'#eeeeee','text-anchor':'middle','font-size':'4.2'}) as SVGTextElement
-    dots.current=Array.from({length:10},(_,i)=>add('circle',{r:i===9?'1.8':'1.5',fill:i===9?'#ffffff':'#e8ece1'}) as SVGCircleElement)
+    dots.current=Array.from({length:10},(_,i)=>add('circle',{r:i===9?'1.8':'1.5',fill:'#F5F5F5'}) as SVGCircleElement)
     keeperLabel.current=add('text',{fill:'#ffffff','font-size':'4'}) as SVGTextElement
     keeperLabel.current.textContent='WK'
     document.body.appendChild(svg)

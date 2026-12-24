@@ -9,31 +9,44 @@ export function predictKeeperPoint(ball: KeeperBall, time: number) {
   p.y=Math.max(.056,p.y)
   return p
 }
-export function edgeIntercept(ball: KeeperBall, body: Vector3, reactionRemaining: number, forceDive=false, allowDive=true) {
-  if(ball.outcome!=='HIT'||!ball.released||!ball.visible||ball.fieldingHeld||ball.fieldingReturn||ball.velocity.z<=.1)return null
-  // Search a bounded behind-wicket region using only the observed post-hit velocity.
-  let attempt: {point:Vector3;body:Vector3;time:number;dive:boolean;reachable:boolean} | null=null
-  for(let z=2.65;z<=5.2;z+=.10){
-    const time=(z-ball.position.z)/ball.velocity.z
-    if(time<0||time>1.1)continue
-    const point=predictKeeperPoint(ball,time)
-    // Gloves at .12 can reach the .056 ball center without enlarging their radius.
-    if(point.y<.056||point.y>KEEPER_REACH.maxHeight)continue
-    const gap=Math.abs(point.x-body.x),dive=allowDive&&(forceDive||gap>.75)
-    const arm=dive?KEEPER_REACH.diveArm:KEEPER_REACH.standingArm
-    const shift=dive?KEEPER_REACH.diveShift:KEEPER_REACH.standingShift
-    const x=Math.max(-shift,Math.min(shift,point.x-Math.sign(point.x-body.x)*arm))
-    const target=new Vector3(x,0,z+.48)
-    const available=Math.max(0,time-reactionRemaining)
-    const reachable=target.distanceTo(body)<=(dive?KEEPER_REACH.diveSpeed:KEEPER_REACH.moveSpeed)*available
-      && Math.abs(point.x-x)<=arm && (!dive||available<=KEEPER_REACH.diveSeconds)
-    const candidate={point,body:target,time,dive,reachable}
-    if(!attempt)attempt=candidate
-    if(reachable)return candidate
+type Interception = { point: Vector3; body: Vector3; time: number; dive: boolean; reachable: boolean }
+
+const setTime = .38
+const readyZ = 3.4
+
+function evaluate(point: Vector3, body: Vector3, time: number, reaction: number, allowDive: boolean,
+  forceDive = false): Interception | null {
+  if (point.y > KEEPER_REACH.maxHeight) return null
+  const dz = Math.abs(body.z - point.z)
+  for (const dive of [false, true]) {
+    if ((dive && !allowDive) || (!dive && forceDive)) continue
+    const arm = dive ? KEEPER_REACH.diveArm : KEEPER_REACH.standingArm
+    if (dz > .64) continue
+    const lateral = Math.sqrt(Math.max(0, arm * arm - (dz * .58) ** 2))
+    const dx = point.x - body.x
+    const distance = Math.max(0, Math.abs(dx) - lateral)
+    if (dive && (time > KEEPER_REACH.diveSeconds || Math.abs(dx) < .75)) continue
+    const limit = dive ? KEEPER_REACH.diveShift : KEEPER_REACH.standingShift
+    const x = body.x + Math.sign(dx) * distance
+    const available = Math.max(0, Math.min(time, setTime) - reaction)
+    if (Math.abs(x) > limit || distance > available * (dive ? KEEPER_REACH.diveSpeed : KEEPER_REACH.moveSpeed)) continue
+    return { point: point.clone(), body: new Vector3(x, 0, readyZ), time, dive, reachable: true }
   }
-  return attempt
+  return null
 }
 
+export function edgeIntercept(ball: KeeperBall, body: Vector3, reactionRemaining: number, forceDive=false, allowDive=true) {
+  if(ball.outcome!=='HIT'||!ball.released||!ball.visible||ball.fieldingHeld||ball.fieldingReturn||ball.velocity.z<=.1)return null
+  let dive: Interception | null = null
+  for (let z = 2.92; z <= 3.46; z += .06) {
+    const time = (z - ball.position.z) / ball.velocity.z
+    if (time < 0 || time > 1.1) continue
+    const candidate = evaluate(predictKeeperPoint(ball, time), body, time, reactionRemaining, allowDive, forceDive)
+    if (candidate && !candidate.dive) return candidate
+    dive ??= candidate
+  }
+  return dive
+}
 export function normalDeliveryIntercept(ball: KeeperBall, body: Vector3, allowDive=true) {
   if(ball.outcome==='HIT'||!ball.released||!ball.visible||ball.fieldingHeld||ball.fieldingReturn
     ||ball.match?.stopped||ball.velocity.z<=.1)return null
@@ -41,7 +54,7 @@ export function normalDeliveryIntercept(ball: KeeperBall, body: Vector3, allowDi
   // Never reuse this forecast after bat contact.
   const point=ball.position.clone(),velocity=ball.velocity.clone()
   let bounced=ball.bounced??true
-  let attempt: ReturnType<typeof edgeIntercept>=null
+  
   let diveAttempt: ReturnType<typeof edgeIntercept>=null
   const step=1/120
   for(let time=step;time<=1.1;time+=step) {
@@ -66,21 +79,11 @@ export function normalDeliveryIntercept(ball: KeeperBall, body: Vector3, allowDi
         velocity.x*=Math.exp(-step);velocity.z*=Math.exp(-step)
       }
     }
-    if(point.z>5.2)break
-    if(point.z<2.65||point.y>KEEPER_REACH.maxHeight)continue
-    for(const dive of [false,true]) {
-      if(dive&&!allowDive)continue
-      const arm=dive?KEEPER_REACH.diveArm:KEEPER_REACH.standingArm
-      const shift=dive?KEEPER_REACH.diveShift:KEEPER_REACH.standingShift
-      const x=Math.max(-shift,Math.min(shift,point.x-Math.sign(point.x-body.x)*arm))
-      const target=new Vector3(x,0,point.z+.48)
-      const reachable=target.distanceTo(body)<=(dive?KEEPER_REACH.diveSpeed:KEEPER_REACH.moveSpeed)*time
-        &&Math.abs(point.x-x)<=arm&&(!dive||time<=KEEPER_REACH.diveSeconds)
-      const candidate={point:point.clone(),body:target,time,dive,reachable}
-      if(!dive&&!attempt)attempt=candidate
-      if(reachable&&!dive)return candidate // Prefer a shuffle over an unnecessary dive.
-      if(reachable&&dive&&!diveAttempt)diveAttempt=candidate
-    }
+    if(point.z>3.46)break
+    if(point.z<2.92)continue
+    const candidate = evaluate(point, body, time, .06, allowDive)
+    if(candidate && !candidate.dive) return candidate
+    diveAttempt ??= candidate
   }
-  return diveAttempt??attempt
+  return diveAttempt
 }

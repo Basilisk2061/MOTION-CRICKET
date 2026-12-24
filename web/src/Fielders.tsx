@@ -1,408 +1,78 @@
-import {
-  useMemo,
-  useRef,
-} from 'react'
+import { useMemo, useRef } from 'react'
+import { Vector3 } from 'three'
+import CricketCharacter from './CricketCharacter'
+import { FIELDING, type Fielder, type FieldingController } from './fielding'
+import { playerYaw, turnPlayer } from './playerFacing'
 
-import {
-  useFrame,
-} from '@react-three/fiber'
+type Presentation = {
+  onSocket: (owner: string, position: Vector3) => void
+  paused: () => boolean
+  batsman: Vector3
+  ball: Vector3
+  returnTarget: Vector3
+}
 
-import {
-  Group,
-  Vector3,
-} from 'three'
-
-import Humanoid, {
-  humanPose,
-} from './Humanoid'
-
-import type {
-  Fielder,
-  FieldingController,
-} from './fielding'
-
-function SingleFielder({
-  fielder,
-}: {
-  fielder: Fielder
-}) {
-  /*
-   * IMPORTANT:
-   *
-   * fielder.position is mutated directly by FieldingController.
-   *
-   * React does not automatically re-render when a Vector3 is
-   * mutated, so we cannot rely on:
-   *
-   * <group position={fielder.position}>
-   *
-   * Instead, we keep a ref to the actual Three.js group and
-   * copy the latest position into it every frame.
-   */
-  const root =
-    useRef<Group>(null)
-
-  const pose =
-    useMemo(
-      humanPose,
-      [],
-    )
-
-  const previous =
-    useMemo(
-      () =>
-        fielder.position.clone(),
-      [fielder],
-    )
-
-  const movement =
-    useMemo(
-      () => new Vector3(),
-      [],
-    )
-
-  // App advances fielding at priority 0. Copy its final transform before render,
-  // not from the preceding frame's animation callback.
-  useFrame(() => {
-    if (root.current) {
-      root.current.position.copy(fielder.position)
-      root.current.rotation.y = fielder.facing
-      ;(fielder.renderedPosition ??= new Vector3()).copy(root.current.position)
+function SingleFielder({ fielder, onSocket, paused, batsman, ball, returnTarget }: { fielder: Fielder } & Presentation) {
+  const previous = useMemo(() => fielder.position.clone(), [fielder])
+  const yaw = useRef<number | null>(null)
+  const collectionYaw = useRef(0)
+  const age = useRef(0)
+  const throwAge = useRef(0)
+  return <CricketCharacter initial="fielder_ready" paused={paused}
+    onSocket={position => onSocket('fielder:' + fielder.id, position)} update={(root, dt) => {
+    root.position.copy(fielder.position)
+    ;(fielder.renderedPosition ??= new Vector3()).copy(root.position)
+    const { x, z } = fielder.position
+    const dx = x - previous.x, dz = z - previous.z
+    const moving = dx * dx + dz * dz > .000001
+    const readyYaw = playerYaw(batsman.x - x, batsman.z - z)
+    const current = yaw.current ?? readyYaw
+    const throwYaw = playerYaw(returnTarget.x - x, returnTarget.z - z, current)
+    let target = readyYaw
+    switch (fielder.state) {
+      case 'REACTING': target = playerYaw(ball.x - x, ball.z - z, current); break
+      case 'CHASING': target = moving ? playerYaw(dx, dz) : current; break
+      case 'COLLECTING':
+        if (age.current === 0) collectionYaw.current = playerYaw(ball.x - x, ball.z - z, current)
+        if (fielder.captureLocal.y <= FIELDING.COLLECTION_HEIGHT) {
+          // Turn during the pickup, before the throw wind-up starts.
+          const progress = Math.min(1, age.current / (FIELDING.COLLECTION_TIME * .75))
+          const delta = throwYaw - collectionYaw.current
+          target = collectionYaw.current + Math.atan2(Math.sin(delta), Math.cos(delta))
+            * progress * progress * (3 - 2 * progress)
+        } else target = collectionYaw.current
+        break
+      case 'THROWING': target = throwYaw; break
+      case 'RECOVERING': if (moving) target = playerYaw(dx, dz); break
     }
-  })
-
-  useFrame(
-    ({ clock }) => {
-      /*
-       * ------------------------------------------------------
-       * MOVE THE ACTUAL 3D FIELDER
-       * ------------------------------------------------------
-       */
-
-      if (root.current) {
-        root.current.position.copy(
-          fielder.position,
-        )
-
-        root.current.rotation.y =
-          fielder.facing
-        ;(fielder.renderedPosition ??= new Vector3()).copy(root.current.position)
+    root.rotation.y = yaw.current = turnPlayer(current, target, dt)
+    previous.copy(fielder.position)
+    if (fielder.state === 'COLLECTING') {
+      throwAge.current = 0
+      const elapsed = age.current
+      age.current += Math.min(dt, .05)
+      const caught = fielder.captureLocal.y > FIELDING.COLLECTION_HEIGHT
+      if (caught) return { clip: 'ball_catch_refined', once: true, grip: 'cup', time: .73 }
+      if (elapsed >= FIELDING.COLLECTION_TIME) {
+        const progress = Math.min(1, (elapsed - FIELDING.COLLECTION_TIME) / FIELDING.PICKUP_HOLD_TIME)
+        return { clip: 'ball_throw', once: true, grip: 'right', time: 32 / 30 * progress }
       }
-
-      /*
-       * ------------------------------------------------------
-       * DETECT WHETHER THIS FIELDER MOVED THIS FRAME
-       * ------------------------------------------------------
-       */
-
-      movement
-        .copy(
-          fielder.position,
-        )
-        .sub(previous)
-
-      const moving =
-        movement.lengthSq() >
-        0.000001
-
-      const running =
-        fielder.state ===
-          'CHASING' &&
-        moving
-
-      /*
-       * ------------------------------------------------------
-       * RUNNING ANIMATION
-       * ------------------------------------------------------
-       */
-
-      const phase =
-        clock.elapsedTime *
-        10
-
-      const stride =
-        running
-          ? Math.sin(phase) *
-            0.30
-          : 0
-
-      const armSwing =
-        running
-          ? Math.sin(
-              phase + Math.PI,
-            ) * 0.24
-          : 0
-
-      /*
-       * ------------------------------------------------------
-       * BODY
-       * ------------------------------------------------------
-       */
-
-      pose.hip.set(
-        0,
-        0.92,
-        0,
-      )
-
-      pose.shoulder.set(
-        0,
-        1.35,
-        0,
-      )
-
-      pose.head.set(
-        0,
-        1.66,
-        0,
-      )
-
-      /*
-       * ------------------------------------------------------
-       * LEGS
-       * ------------------------------------------------------
-       */
-
-      // Left leg
-      pose.knees[0].set(
-        -0.13,
-        0.52,
-        stride,
-      )
-
-      pose.feet[0].set(
-        -0.13,
-        0.06,
-        -stride,
-      )
-
-      // Right leg
-      pose.knees[1].set(
-        0.13,
-        0.52,
-        -stride,
-      )
-
-      pose.feet[1].set(
-        0.13,
-        0.06,
-        stride,
-      )
-
-      /*
-       * ------------------------------------------------------
-       * ARMS
-       * ------------------------------------------------------
-       */
-
-      // Left arm
-      pose.elbows[0].set(
-        -0.28,
-        1.13,
-        armSwing,
-      )
-
-      pose.hands[0].set(
-        -0.30,
-        0.92,
-        armSwing * 1.4,
-      )
-
-      // Right arm
-      pose.elbows[1].set(
-        0.28,
-        1.13,
-        -armSwing,
-      )
-
-      pose.hands[1].set(
-        0.30,
-        0.92,
-        -armSwing * 1.4,
-      )
-
-      /*
-       * ------------------------------------------------------
-       * COLLECTION POSE
-       * ------------------------------------------------------
-       */
-
-      if (
-        fielder.state ===
-        'COLLECTING'
-      ) {
-        pose.hip.set(
-          0,
-          0.76,
-          0,
-        )
-
-        pose.shoulder.set(
-          0,
-          1.17,
-          0.05,
-        )
-
-        pose.head.set(
-          0,
-          1.48,
-          0.08,
-        )
-
-        pose.knees[0].set(
-          -0.15,
-          0.42,
-          0.10,
-        )
-
-        pose.knees[1].set(
-          0.15,
-          0.42,
-          0.10,
-        )
-
-        pose.hands[0].set(
-          -0.10,
-          0.34,
-          0.22,
-        )
-
-        pose.hands[1].set(
-          0.10,
-          0.34,
-          0.22,
-        )
-
-        pose.elbows[0].set(
-          -0.22,
-          0.78,
-          0.12,
-        )
-
-        pose.elbows[1].set(
-          0.22,
-          0.78,
-          0.12,
-        )
-      }
-
-      /*
-       * ------------------------------------------------------
-       * THROW PREPARATION POSE
-       * ------------------------------------------------------
-       */
-
-      if (
-        fielder.state ===
-        'THROWING'
-      ) {
-        pose.hip.set(
-          0,
-          0.92,
-          0,
-        )
-
-        pose.shoulder.set(
-          0,
-          1.35,
-          0,
-        )
-
-        pose.head.set(
-          0,
-          1.66,
-          0,
-        )
-
-        // Left arm points roughly toward return target.
-        pose.elbows[0].set(
-          -0.30,
-          1.25,
-          0.20,
-        )
-
-        pose.hands[0].set(
-          -0.34,
-          1.22,
-          0.42,
-        )
-
-        // Right arm holds ball back ready to throw.
-        pose.elbows[1].set(
-          0.36,
-          1.40,
-          -0.15,
-        )
-
-        pose.hands[1].set(
-          0.40,
-          1.52,
-          -0.34,
-        )
-      }
-
-      /*
-       * Save this frame's logical position so next frame we can
-       * determine whether the player actually moved.
-       */
-      previous.copy(
-        fielder.position,
-      )
-      if(fielder.state==='COLLECTING' || fielder.state==='THROWING') {
-        pose.hands[1].copy(fielder.handLocal)
-        pose.hands[0].copy(fielder.handLocal).add(new Vector3(-.09,0,.015))
-        for(let i=0;i<2;i++) {
-          pose.elbows[i].copy(pose.shoulder).lerp(pose.hands[i],.55)
-          pose.elbows[i].x += i ? .12 : -.12
-        }
-      }
-    },
-    -.5,
-  )
-
-  return (
-    <group
-      ref={root}
-
-      /*
-       * Initial position only.
-       *
-       * After mounting, useFrame above owns the world transform.
-       */
-      position={[
-        fielder.position.x,
-        fielder.position.y,
-        fielder.position.z,
-      ]}
-
-      rotation={[
-        0,
-        fielder.facing,
-        0,
-      ]}
-    >
-      <Humanoid
-        pose={pose}
-      />
-    </group>
-  )
+      return { clip: 'ball_pickup_running', once: true, grip: 'right',
+        time: 19 / 30 + elapsed / FIELDING.COLLECTION_TIME * .5 }
+    }
+    if (fielder.state === 'THROWING') {
+      throwAge.current += Math.min(dt, .05)
+      return { clip: 'ball_throw', once: true, time: 32 / 30 + throwAge.current }
+    }
+    age.current = 0
+    if (moving && fielder.state === 'CHASING') return { clip: 'run' }
+    if (moving && fielder.state === 'RECOVERING') return { clip: 'jog' }
+    return { clip: 'fielder_ready' }
+  }} />
 }
 
-export default function Fielders({
-  fielding,
-}: {
-  fielding: FieldingController
-}) {
-  return (
-    <>
-      {fielding.fielders.map(
-        fielder => (
-          <SingleFielder
-            key={fielder.id}
-            fielder={fielder}
-          />
-        ),
-      )}
-    </>
-  )
+export default function Fielders({ fielding, ...presentation }: { fielding: FieldingController } & Presentation) {
+  return <>{fielding.fielders.map(fielder => <SingleFielder key={fielder.id} fielder={fielder}
+    {...presentation} />)}</>
 }
+

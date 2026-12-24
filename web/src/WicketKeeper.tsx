@@ -1,33 +1,32 @@
-import { useMemo, useRef } from 'react'
-import { useFrame } from '@react-three/fiber'
-import { Group, Vector3 } from 'three'
-import Humanoid, { humanPose } from './Humanoid'
-import { KeeperPresentation } from './keeperPresentation'
+import { useRef } from 'react'
+import type { Vector3 } from 'three'
+import CricketCharacter from './CricketCharacter'
+import type { KeeperPresentation, KeeperState } from './keeperPresentation'
 
-export default function WicketKeeper({ keeper }: { keeper: KeeperPresentation }) {
-  const pose=useMemo(humanPose,[]), root=useRef<Group>(null)
-  const axis=useMemo(()=>new Vector3(0,0,1),[])
-  useFrame(()=>{if(root.current)root.current.position.copy(keeper.position)})
-  useFrame(({clock})=>{
-    root.current!.position.copy(keeper.position)
-    const breath=Math.sin(clock.elapsedTime*1.8)*.007, lower=keeper.crouch
-    pose.hip.set(0,.66-lower+breath,0)
-    pose.shoulder.set(0,1.1-lower+breath,.18);pose.head.set(0,1.37-lower+breath,.22)
-    for(let i=0;i<2;i++) {
-      const s=i?1:-1
-      pose.feet[i].set(s*.26,.08,0);pose.knees[i].set(s*.28,.40-lower*.5,.21)
+export default function WicketKeeper({ keeper, held, onSocket, paused }: {
+  keeper: KeeperPresentation; held: () => boolean; onSocket: (position: Vector3) => void; paused: () => boolean
+}) {
+  const attempt = useRef<KeeperState>('READY')
+  // The GLB faces +Z; fix the keeper's parent heading toward the bowler at -Z.
+  return <CricketCharacter initial="keeper_ready_refined" keeper facing={Math.PI} paused={paused} onSocket={onSocket} update={(root, _dt, model) => {
+    root.position.copy(keeper.position)
+    const state = held() ? attempt.current : keeper.state
+    // The authored dive travels toward local +X, which faces world -X here.
+    model.scale.x = state === 'DIVE_RIGHT' ? -1 : 1
+    if (held()) {
+      const dive = attempt.current === 'DIVE_LEFT' || attempt.current === 'DIVE_RIGHT'
+      const low = attempt.current === 'LOW_STOP'
+      return { clip: dive ? 'diving_catch' : low ? 'ball_pickup_running' : 'ball_catch_refined',
+        once: true, grip: 'gloves', time: dive ? 38 / 30 : low ? 19 / 30 : .73 }
     }
-    const points=[pose.shoulder,pose.head,...pose.knees,...pose.feet]
-    for(const p of points) p.sub(pose.hip).applyAxisAngle(axis,-keeper.tilt).add(pose.hip)
-    const floor=Math.min(...points.map(p=>p.y-.09),pose.hip.y-.15)
-    const lift=Math.max(0,.02-floor)
-    for(const p of [...points,pose.hip]) p.y+=lift
-    for(let i=0;i<2;i++) {
-      const s=i?1:-1
-      pose.hands[i].set(-(keeper.reach.x-keeper.position.x)+s*.07,keeper.reach.y,keeper.position.z-keeper.reach.z)
-      pose.elbows[i].copy(pose.shoulder);pose.elbows[i].x+=s*.22
-      pose.elbows[i].lerp(pose.hands[i],.52);pose.elbows[i].y-=.08
+    attempt.current = keeper.state
+    switch (keeper.state) {
+      case 'MOVING': return { clip: 'walk' }
+      case 'DIVE_LEFT':
+      case 'DIVE_RIGHT': return { clip: 'diving_catch', once: true }
+      case 'LOW_STOP': return { clip: 'ball_pickup_running', once: true }
+      case 'CATCH_ATTEMPT': return { clip: 'ball_catch_refined', once: true }
+      default: return { clip: 'keeper_ready_refined' }
     }
-  },-.5)
-  return <group ref={root} rotation={[0,Math.PI,0]}><Humanoid pose={pose} keeper /></group>
+  }} />
 }

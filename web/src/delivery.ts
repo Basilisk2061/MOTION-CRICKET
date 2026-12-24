@@ -150,7 +150,7 @@ export function beginnerQuality(
 
 ) {
 
-  const timing = Math.max(0, 1 - historyAge / B.TIMING_GRACE_MS)
+  const timing = Math.max(0, 1 - historyAge / B.QUALITY_TIMING_MS)
 
 
 
@@ -310,21 +310,21 @@ export function sweptContact(
 
   if (corridor) {
 
-    minimum.x -= B.CORRIDOR_X
+    minimum.x -= B.CORRIDOR_X * B.CORRIDOR_SCALE
 
-    maximum.x += B.CORRIDOR_X
-
-
-
-    minimum.y -= B.CORRIDOR_Y
-
-    maximum.y += B.CORRIDOR_Y
+    maximum.x += B.CORRIDOR_X * B.CORRIDOR_SCALE
 
 
 
-    minimum.z -= B.CORRIDOR_DEPTH
+    minimum.y -= B.CORRIDOR_Y * B.CORRIDOR_SCALE
 
-    maximum.z += B.CORRIDOR_DEPTH
+    maximum.y += B.CORRIDOR_Y * B.CORRIDOR_SCALE
+
+
+
+    minimum.z -= B.CORRIDOR_DEPTH * B.CORRIDOR_SCALE
+
+    maximum.z += B.CORRIDOR_DEPTH * B.CORRIDOR_SCALE
 
   } else if (forgiving) {
 
@@ -470,7 +470,7 @@ export function sweptContact(
 
         Math.abs(local.x) - bladeMax.x - radius,
 
-      ) / B.CORRIDOR_X
+      ) / (B.CORRIDOR_X * B.CORRIDOR_SCALE)
 
 
 
@@ -484,7 +484,7 @@ export function sweptContact(
 
         local.y - bladeMax.y - radius,
 
-      ) / B.CORRIDOR_Y
+      ) / (B.CORRIDOR_Y * B.CORRIDOR_SCALE)
 
 
 
@@ -1779,6 +1779,18 @@ fieldingReturn = false
 
             T.minimumAssistSpeed
 
+        // Strict mode only extends the current measured sweep by two centimetres.
+        if (!candidate && !this.deliveryBeginner && context?.swingActive &&
+            context.source === 'MEASURED' && contactRegion && this.velocity.z > 0 &&
+            orientation >= B.MIN_FACE_SUITABILITY && swingSpeed >= T.minimumAssistSpeed) {
+          const near = sweptContact(start, this.position, a, b, false, true,
+            B.BASELINE_NEAR_MISS / T.nearMissDistance)
+          if (near && plausibleContact({contact: near, a, b, dt: h, motion}, start, this.position)) {
+            candidate = {contact: near, a, b, dt: h, motion}
+            assisted = true
+          }
+        }
+
 
 
         if (
@@ -2371,7 +2383,7 @@ fieldingReturn = false
 
             this.quality =
 
-              result.quality
+              this.assistedHit && result.quality === 'SWEET' ? 'GOOD' : result.quality
 
 
 

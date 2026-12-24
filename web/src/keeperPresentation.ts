@@ -42,6 +42,7 @@ export class KeeperPresentation {
   private contactAge=0
   private diveAge=0
   private diveCommitted=false
+  private diveTarget: ReturnType<typeof edgeIntercept> = null
   catchActive=false
   mode: 'IDLE'|'NORMAL_KEEPING'|'EDGE_REACTION'='IDLE'
   update(ball:KeeperBall,dt:number) {
@@ -55,28 +56,38 @@ export class KeeperPresentation {
       this.mode=mode
     }
     this.contactAge=this.mode==='EDGE_REACTION'?this.contactAge+dt:0
-    if(done){this.diveCommitted=false;this.diveAge=0}
+    if(done){this.diveCommitted=false;this.diveTarget=null;this.diveAge=0}
     if(done) {
       this.age=this.finished?this.age+dt:0;this.finished=true
-      this.state=ball.state==='READY'?'RECOVER':this.age<KEEPER.holdSeconds?'CATCH_ATTEMPT':'RECOVER'
+      this.state=ball.state!=='READY'&&ball.match?.held&&this.age<KEEPER.holdSeconds
+        ? this.state : 'RECOVER'
     } else {this.finished=false;this.age=0}
-    const intercept=done?null:this.mode==='NORMAL_KEEPING'?normalDeliveryIntercept(ball,this.position,
+    const prediction=done?null:this.mode==='NORMAL_KEEPING'?normalDeliveryIntercept(ball,this.position,
       !this.diveCommitted||this.diveAge<KEEPER_REACH.diveSeconds)
       :edgeIntercept(ball,this.position,Math.max(0,KEEPER_REACH.reaction-this.contactAge),
       this.diveCommitted&&this.diveAge<KEEPER_REACH.diveSeconds,
       !this.diveCommitted||this.diveAge<KEEPER_REACH.diveSeconds)
+    const intercept = prediction?.reachable ? prediction : null
     let body=this.position.clone(),target=this.reach.clone()
     if(this.state==='RECOVER') {body.copy(home);target.set(0,.56,KEEPER.gloveZ)}
-    else if(intercept && (this.mode==='NORMAL_KEEPING'||this.contactAge>=KEEPER_REACH.reaction)) {
-      if(intercept.dive)this.diveCommitted=true
+    else if(intercept && intercept.time <= .38 && (this.mode==='NORMAL_KEEPING'||this.contactAge>=KEEPER_REACH.reaction)) {
+      if(intercept.dive && !this.diveCommitted) {
+        this.diveCommitted=true
+        this.diveTarget=intercept
+      }
       body.copy(intercept.body);target.copy(intercept.point)
       this.state=intercept.dive?target.x<0?'DIVE_LEFT':'DIVE_RIGHT'
-        :target.y<.4?'LOW_STOP':body.distanceTo(this.position)>.08?'MOVING':'CATCH_ATTEMPT'
-      this.catchActive=true
+        :body.distanceTo(this.position)>.08?'MOVING':target.y<.4?'LOW_STOP':'CATCH_ATTEMPT'
+      this.catchActive=intercept.time <= .16
     } else if(!done) {
       this.state='TRACKING'
-      this.catchActive=this.mode==='NORMAL_KEEPING'&&ball.outcome==='MISSED'
+      this.catchActive=false
       if(ball.position.z>6.4 || ball.velocity.z<-.1) {this.state='RECOVER';body.copy(home);target.set(0,.56,KEEPER.gloveZ)}
+    }
+    if (!done && this.diveCommitted && this.diveTarget && this.diveAge < KEEPER_REACH.diveSeconds) {
+      body.copy(this.diveTarget.body)
+      if (!intercept) target.copy(this.diveTarget.point)
+      this.state=this.diveTarget.point.x < 0 ? 'DIVE_LEFT' : 'DIVE_RIGHT'
     }
     const recovering=this.state==='RECOVER'
     const diving=this.state==='DIVE_LEFT'||this.state==='DIVE_RIGHT'
@@ -95,3 +106,4 @@ export class KeeperPresentation {
     if(ball.state==='READY'&&this.position.distanceTo(home)<.01)this.state='READY'
   }
 }
+

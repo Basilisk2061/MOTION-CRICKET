@@ -9,6 +9,7 @@ export class SessionScore {
  total = 0
  wickets = 0
  out: Result | null = null
+ lastResult: Result | null = null
  totalLegalBalls = 0
  boundaries4 = 0
  boundaries6 = 0
@@ -30,6 +31,7 @@ export class SessionScore {
  consume(match: MatchResult) {
   if (this.complete || !match.result || this.consumed.has(match)) return false
   this.consumed.add(match)
+  this.lastResult = match.result
   this.out = ['BOWLED','CAUGHT','CAUGHT BEHIND'].includes(match.result) ? match.result : null
   if (this.out) this.wickets++
   const runs = resultRuns(match.result)
@@ -45,7 +47,7 @@ export class SessionScore {
  reset() {
   this.total = this.wickets = this.totalLegalBalls = this.boundaries4 = this.boundaries6 = 0
   this.bestShotSpeed = this.bestOverRuns = this.overRuns = 0
-  this.out = null; this.consumed = new WeakSet()
+  this.out = this.lastResult = null; this.consumed = new WeakSet()
   this.firstBowler = this.random() < .5 ? 'FAST' : 'SPIN'
  }
 }
