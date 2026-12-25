@@ -27,6 +27,7 @@ import {
 
 import { Delivery, DELIVERY } from './delivery'
 import { LANDING_LEAD_SECONDS, predictDeliveryLanding } from './deliveryLanding'
+import { wicketCelebrationDelay } from './wicketCelebration'
 
 import { phoneStatus } from './phone'
 
@@ -180,6 +181,15 @@ function Play({
   const ball =
     useRef<Mesh>(null)
   const landingMarker = useRef<Group>(null)
+  const celebration = useRef<{ result: string | null; elapsed: number; fielders: Set<number> }>({
+    result: null, elapsed: 0, fielders: new Set(),
+  })
+  const celebrationTime = (id?: number) => {
+    const {result,elapsed,fielders} = celebration.current
+    const delay = wicketCelebrationDelay(result)
+    if (delay === null || elapsed < delay || (id !== undefined && !fielders.has(id))) return null
+    return (elapsed - delay) * 1.4
+  }
   const ballSocket = useRef<VisualBallSocket | null>(null)
   const ballHandoff = useMemo(() => ({
     owner: null as string | null, position: new Vector3(), offset: new Vector3(), initialized: false,
@@ -1164,7 +1174,22 @@ game.step(
         game.releaseFieldThrow(game.position.clone(),velocity,seconds)
       }
     }
-if (modes.consume(game.match, game.state === 'COMPLETE' || game.state === 'READY')) onScore()
+    const result = game.state === 'READY' ? null : game.match.result
+    const presentation = celebration.current
+    const changed = result !== presentation.result
+    if (changed) {
+      presentation.result = result
+      presentation.elapsed = 0
+      presentation.fielders.clear()
+      if (wicketCelebrationDelay(result) !== null) {
+        for (const fielder of fielding.fielders) {
+          if (fielder !== fielding.activeFielder && fielder.position.distanceToSquared(game.position) < 12 ** 2)
+            presentation.fielders.add(fielder.id)
+        }
+      }
+    } else presentation.elapsed += dt
+    const scored = modes.consume(game.match, game.state === 'COMPLETE' || game.state === 'READY')
+    if (scored || (changed && (result === 'CAUGHT' || result === 'CAUGHT BEHIND'))) onScore()
 
 
     // ==========================================================
@@ -1389,7 +1414,7 @@ if (modes.consume(game.match, game.state === 'COMPLETE' || game.state === 'READY
     ballSocket.current = null
     const owner = socket?.owner ?? null
     const target = socket?.position ?? game.position
-    if (!mesh.visible || !ballHandoff.initialized || (game.state === 'READY' && owner === 'bowler')) {
+    if (owner === 'keeper' || !mesh.visible || !ballHandoff.initialized || (game.state === 'READY' && owner === 'bowler')) {
       ballHandoff.offset.set(0, 0, 0)
     } else if (owner !== ballHandoff.owner && ballHandoff.owner !== 'bowler') {
       ballHandoff.offset.copy(ballHandoff.position).sub(target)
@@ -1487,6 +1512,7 @@ if (modes.consume(game.match, game.state === 'COMPLETE' || game.state === 'READY
 
 
       <group ref={replayBowler}><Bowler
+        celebrationTime={celebrationTime}
         game={game}
         introType={introduction?.type}
         paused={pauseCharacters}
@@ -1503,6 +1529,7 @@ if (modes.consume(game.match, game.state === 'COMPLETE' || game.state === 'READY
 
 
       <group ref={replayFielders}><Fielders
+        celebrationTime={celebrationTime}
         fielding={fielding}
         batsman={BATSMAN_FACING_TARGET}
         ball={game.position}
@@ -2209,7 +2236,8 @@ export default function App() {
         game.state !==
           'READY' && (
           <div
-            key={session.totalLegalBalls + ':' + game.match.result}
+            key={(game.match.result === 'CAUGHT' || game.match.result === 'CAUGHT BEHIND')
+              ? 'catch-dismissal' : session.totalLegalBalls + ':' + game.match.result}
             role="status"
             className={`hit-quality ${['BOWLED','CAUGHT','CAUGHT BEHIND'].includes(game.match.result) ? 'is-wicket' :
               game.match.result === 'FOUR' ? 'is-four' : game.match.result === 'SIX' ? 'is-six' :

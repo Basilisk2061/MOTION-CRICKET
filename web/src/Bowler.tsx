@@ -11,8 +11,9 @@ const DELIVERY_YAW = -.65
 const FAST_RUN_START = T.bowlerStartZ - 4.9
 const FAST_GATHER_TIME = 28 / 30
 
-export default function Bowler({ game, onSocket, paused, introType }: {
+export default function Bowler({ game, onSocket, paused, introType, celebrationTime }: {
   introType?: 'FAST' | 'SPIN'; game: Delivery; onSocket: (position: Vector3) => void; paused: () => boolean
+  celebrationTime: () => number | null
 }) {
   return <CricketCharacter initial="Idle" appearance={0} onSocket={onSocket} paused={paused} update={(root, _dt, model) => {
     const ready = game.state === 'READY'
@@ -32,6 +33,8 @@ export default function Bowler({ game, onSocket, paused, introType }: {
     const approachYaw = playerYaw(0, T.bowlerCreaseZ - T.bowlerStartZ)
     root.rotation.y = introType ? .56 : approachYaw
     model.position.set(0, 0, 0)
+    const celebrating = celebrationTime()
+    if (!ready && celebrating !== null) return { clip: 'celebrate', once: true, time: celebrating }
     if (ready || time < game.pause) return { clip: 'Idle', grip: 'right' }
 
     const clip = fast ? 'bowl_fast' : 'bowl_spin'

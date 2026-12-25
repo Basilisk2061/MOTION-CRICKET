@@ -10,9 +10,10 @@ type Presentation = {
   batsman: Vector3
   ball: Vector3
   returnTarget: Vector3
+  celebrationTime: (id: number) => number | null
 }
 
-function SingleFielder({ fielder, onSocket, paused, batsman, ball, returnTarget }: { fielder: Fielder } & Presentation) {
+function SingleFielder({ fielder, onSocket, paused, batsman, ball, returnTarget, celebrationTime }: { fielder: Fielder } & Presentation) {
   const previous = useMemo(() => fielder.position.clone(), [fielder])
   const yaw = useRef<number | null>(null)
   const collectionYaw = useRef(0)
@@ -67,6 +68,8 @@ function SingleFielder({ fielder, onSocket, paused, batsman, ball, returnTarget 
       return { clip: 'ball_throw', once: true, time: releaseTime + throwAge.current }
     }
     age.current = 0
+    const celebrating = celebrationTime(fielder.id)
+    if (celebrating !== null) return { clip: 'celebrate', once: true, time: celebrating }
     if (moving && fielder.state === 'CHASING' && Math.abs(facingError(facing,target)) < Math.PI / 3)
       return { clip: 'run' }
     if (moving && fielder.state === 'RECOVERING') return { clip: 'jog' }

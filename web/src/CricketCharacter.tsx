@@ -7,7 +7,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { createBallSockets, type BallGrip } from './characterBall'
 
 import { applyPlayerAppearance } from './playerAppearance'
-export type PlayerMotion = { clip: string; once?: boolean; time?: number; grip?: BallGrip; immediate?: boolean }
+export type PlayerMotion = { clip: string; once?: boolean; time?: number; grip?: BallGrip; gripContact?: Vector3; immediate?: boolean }
 
 export default function CricketCharacter({ initial, keeper = false, facing = 0, appearance, update, onSocket, paused }: {
   initial: string
@@ -88,7 +88,7 @@ export default function CricketCharacter({ initial, keeper = false, facing = 0, 
     }
     for (const [playing, weight] of weights) playing.setEffectiveWeight(total ? weight / total : 1)
     player.mixer.update(dt)
-    if (motion.grip) onSocket?.(player.socket(motion.grip, player.position))
+    if (motion.grip) onSocket?.(player.socket(motion.grip, player.position, motion.gripContact))
   })
 
   return <group ref={root} rotation-y={facing}><primitive object={player.model} /></group>
