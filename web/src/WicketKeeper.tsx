@@ -8,7 +8,7 @@ export default function WicketKeeper({ keeper, held, onSocket, paused }: {
 }) {
   const attempt = useRef<KeeperState>('READY')
   // The GLB faces +Z; fix the keeper's parent heading toward the bowler at -Z.
-  return <CricketCharacter initial="keeper_ready_refined" keeper facing={Math.PI} paused={paused} onSocket={onSocket} update={(root, _dt, model) => {
+  return <CricketCharacter initial="keeper_ready_refined" appearance={8} keeper facing={Math.PI} paused={paused} onSocket={onSocket} update={(root, _dt, model) => {
     root.position.copy(keeper.position)
     const state = held() ? attempt.current : keeper.state
     // The authored dive travels toward local +X, which faces world -X here.

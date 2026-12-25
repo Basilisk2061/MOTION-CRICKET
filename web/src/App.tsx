@@ -1,3 +1,4 @@
+import { localVisualDiagnostics } from './localVisualDiagnostics'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import useAutoHideCursor from './useAutoHideCursor'
 
@@ -36,6 +37,7 @@ import {
 import { bowlerPose } from './bowling'
 
 import Bowler from './Bowler'
+import { BOWLER_INTRO_MS, BowlerIntroCamera, BowlerIntroGraphic, type BowlerIntroduction } from './BowlerIntroduction'
 import { ballSocketOwner, type VisualBallSocket } from './characterBall'
 
 import Stadium from './Stadium'
@@ -93,6 +95,7 @@ import ReplayOverlay from './ReplayOverlay'
 // The fielding return and the throw animation aim at the same crease point.
 const FIELD_RETURN_TARGET = new Vector3(0, 1, .87)
 const BATSMAN_FACING_TARGET = new Vector3(...BASE_RIGHT_HAND_POSITION)
+const PHONE_BAT_FACE_OFFSET = new Quaternion().setFromAxisAngle(new Vector3(0, -1, 0), Math.PI)
 
 const EYES = new Vector3(
   0,
@@ -128,6 +131,8 @@ function Play({
   session,
   modes,
   onScore,
+  introduction,
+  introPending,
   suspended,
   replay,
 }: {
@@ -136,6 +141,8 @@ function Play({
   session: SessionScore
   modes: GameModes
   onScore: () => void
+  introduction: BowlerIntroduction | null
+  introPending: boolean
   feed: ReturnType<typeof useController>
   game: Delivery
   orbit: boolean
@@ -162,6 +169,8 @@ function Play({
     postCamera: PostCameraMode
   }
 }) {
+  const introGate=useRef(false)
+  introGate.current=introPending
   const suspendRef=useRef(suspended)
   suspendRef.current=suspended
   const bat =
@@ -360,7 +369,7 @@ function Play({
       event: KeyboardEvent,
     ) => {
       if (
-        !suspendRef.current &&
+        !suspendRef.current && !introGate.current &&
         !replay.inputBlocked &&
         event.code === 'Space' &&
         !event.repeat
@@ -692,6 +701,7 @@ function Play({
             q.w,
           )
           .normalize()
+          .multiply(PHONE_BAT_FACE_OFFSET)
 
 
         bat.current.quaternion
@@ -711,6 +721,12 @@ function Play({
 
 const phoneBowlAllowed = !!(phoneTracked && phone?.message.calibrated)
 if(phoneTracked && phone)feed.phoneApplication.current?.consume(phone,rotation,neutralRotation,now)
+if (introGate.current) {
+  feed.bowlRequests.current=0
+  feed.publishBowlReady(false,now)
+  bowlGesture.pause()
+  return
+}
     if(modes.status==='PLAYING') tactics.update(game,session,fielding)
 const bowlReady = !replay.inputBlocked && phoneBowlAllowed && game.state === 'READY' && !session.complete && modes.status === 'PLAYING'
 feed.publishBowlReady(bowlReady, now)
@@ -1443,6 +1459,7 @@ if (modes.consume(game.match, game.state === 'COMPLETE' || game.state === 'READY
 
       <group ref={replayBowler}><Bowler
         game={game}
+        introType={introduction?.type}
         paused={pauseCharacters}
         onSocket={position => reportSocket('bowler', position)}
       /></group>
@@ -1479,6 +1496,7 @@ if (modes.consume(game.match, game.state === 'COMPLETE' || game.state === 'READY
         game={game}
         toe={debug.toe}
       /><StadiumParticles game={game} players={[replayBowler,replayKeeper,replayFielders]} paused={pauseCharacters} /></group>
+      <BowlerIntroCamera intro={introduction} bowler={replayBowler} />
       <ReplayDirector game={game} score={session} replay={replay} suspended={suspended}
         roots={[bat,ball,replayBowler,replayKeeper,replayFielders,replayWicket]}
         hidden={[replayEffects,replayTrail,replayGround]}/>
@@ -1521,12 +1539,9 @@ export default function App() {
     const timer=setTimeout(scoreChanged,Math.ceil(wicketHold.remaining(performance.now()))+1)
     return()=>clearTimeout(timer)
   },[game.match.wicketImpact,wicketHolding])
-  const [overAnnouncement, setOverAnnouncement] = useState(true)
-  useEffect(() => {
-    setOverAnnouncement(true)
-    const timer = setTimeout(() => setOverAnnouncement(false), 1800)
-    return () => clearTimeout(timer)
-  }, [game, session.currentOver, modes.status])
+  const [introduction, setIntroduction] = useState<BowlerIntroduction | null>(null)
+  const introSeen = useRef<{game: Delivery; over: number} | null>(null)
+  const introTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const playAgain=()=>{
     if (modes.mode) modes.choose(modes.mode)
     const next=new Delivery();next.beginner=beginner
@@ -1677,15 +1692,38 @@ export default function App() {
       : 'LOST'
 
 
+  const calibratedForIntro = !!imu?.calibrated && status==='CONNECTED'
+    && !!feed.display.message?.calibrated && !feed.display.stale
+  const introPending = !!introduction || (!localVisualDiagnostics.skipIntro && !suspended && calibratedForIntro && modes.status==='PLAYING'
+    && game.state==='READY' && !replay.inputBlocked
+    && (introSeen.current?.game!==game || introSeen.current.over!==session.currentOver))
+  useEffect(() => {
+    if (!introPending || introduction) return
+    const over=session.currentOver
+    introSeen.current={game,over}
+    setIntroduction({over,type:session.bowlerType,started:performance.now()})
+  },[introPending,introduction,game,session])
+  useEffect(() => {
+    if (!introduction) return
+    const finish=()=>setIntroduction(null)
+    introTimer.current=setTimeout(finish,BOWLER_INTRO_MS-(performance.now()-introduction.started))
+    const skip=(event: KeyboardEvent)=>{
+      if(event.code!=='Space')return
+      event.preventDefault();event.stopImmediatePropagation()
+      if(!event.repeat)finish()
+    }
+    window.addEventListener('keydown',skip,true)
+    return ()=>{clearTimeout(introTimer.current);window.removeEventListener('keydown',skip,true)}
+  },[introduction])
   if(modes.status==='MENU') {
     if(bowlingLab)return <BowlingLab feed={feed} onBack={()=>{setBowlingLab(false);setMenuPage('BOWLING')}}/>
     return <MainMenu page={menuPage} onNavigate={setMenuPage} onChoose={chooseMode}
-      onLab={()=>setBowlingLab(true)} phoneConnected={feed.phoneConnected.current}
+      onLab={()=>setBowlingLab(true)}
       setupStatus={{webcamConnected:feed.display.connected&&!feed.display.stale,webcamCalibrated:!!feed.display.message?.calibrated,
         phoneConnected:status==='CONNECTED',phoneCalibrated:!!imu?.calibrated}} onSetupDone={()=>setOnboarding(false)}/>
   }
   return (
-    <main className="batting-view">
+    <main className={`batting-view ${introduction?"is-bowler-intro":""}`}>
       {onboarding?<div className="batting-preplay" aria-hidden="true"><span>Motion Cricket</span><div className="preplay-crease"/></div>:<Canvas
         frameloop={helpPaused?'never':'always'}
         shadows="percentage"
@@ -1724,6 +1762,7 @@ export default function App() {
           session={session}
           modes={modes}
           onScore={scoreChanged}
+          introduction={introduction} introPending={introPending}
           suspended={suspended}
           replay={replay}
         />
@@ -1750,7 +1789,7 @@ export default function App() {
           </p>
           <p>Bowler: {game.plan?.bowler ?? session.bowlerType} | Delivery: {game.plan?.variation ?? '--'}<br />Speed: {game.plan?.speed.toFixed(2) ?? '--'} units/s | Line: {game.plan?.targetX.toFixed(2) ?? '--'} | Length: {game.plan?.bounceZ.toFixed(2) ?? '--'}<br />Swing: {game.plan?.swingAcceleration.toFixed(2) ?? '--'} | Turn: {game.plan?.spinImpulse.toFixed(2) ?? '--'} | Forward: {game.plan?.forwardImpulse.toFixed(2) ?? '--'}
           </p>
-          <p>Contact: {game.quality ?? '--'} | Speed: {game.match.contactSpeed.toFixed(2)} | Omega: {game.match.omega.toFixed(2)}<br />Exit: {game.match.exitSpeed.toFixed(2)} | Vertical: {game.match.launchY.toFixed(2)} | Launch: {game.match.launchAngle.toFixed(1)}Â°<br />First bounce: {game.match.firstBounceDistance?.toFixed(1) ?? '--'} | Result: {game.match.result ?? '--'}</p>
+          <p>Contact: {game.quality ?? '--'} | Speed: {game.match.contactSpeed.toFixed(2)} | Omega: {game.match.omega.toFixed(2)}<br />Exit: {game.match.exitSpeed.toFixed(2)} | Vertical: {game.match.launchY.toFixed(2)} | Launch: {game.match.launchAngle.toFixed(1)}Ã‚Â°<br />First bounce: {game.match.firstBounceDistance?.toFixed(1) ?? '--'} | Result: {game.match.result ?? '--'}</p>
 
           <p>
             WebSocket:{' '}
@@ -2096,7 +2135,7 @@ export default function App() {
             {game.state ===
             'READY'
 
-              ? 'SPACE Â· Next delivery'
+              ? 'SPACE Ã‚Â· Next delivery'
 
               : game.outcome ===
                 'MISSED'
@@ -2155,7 +2194,7 @@ export default function App() {
 
       <div className="session-total"><span>{modes.mode === 'FREE_PLAY' ? 'SCORE' : 'RUNS'}</span><strong>{modes.mode === 'FREE_PLAY' ? session.total : `${session.total}/${session.wickets}`}</strong><span className="score-state">{session.overNotation} OVERS<small>{session.bowlerType === 'FAST' ? 'FAST BOWLER' : 'SPINNER'}</small></span>
         {modes.mode === 'TARGET_CHASE' && <span className="chase-hud">TARGET {modes.target}<small>NEED {modes.runsNeeded} FROM {modes.ballsRemaining}</small></span>}</div>
-      {overAnnouncement && modes.status === 'PLAYING' && <div className="over-announcement"><strong>{session.bowlerType === 'FAST' ? 'FAST BOWLER' : 'SPINNER'}</strong><small>Over {session.currentOver + 1}</small></div>}
+      {introduction && <button type="button" className="bowler-intro-skip" aria-label="Skip bowler introduction" onClick={()=>setIntroduction(null)}><BowlerIntroGraphic intro={introduction}/></button>}
       {axes && <aside>
         {axes && (
           <>

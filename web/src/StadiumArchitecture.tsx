@@ -9,7 +9,9 @@ export function beam(a: Vector3, b: Vector3, thickness: number): StadiumPiece {
     rotation: new Quaternion().setFromUnitVectors(new Vector3(0,1,0),delta.normalize()) }
 }
 
-export function StadiumPieces({ pieces, color }: { pieces: StadiumPiece[]; color: string }) {
+export function StadiumPieces({ pieces, color, roughness = .77, metalness = 0 }: {
+  pieces: StadiumPiece[]; color: string; roughness?: number; metalness?: number
+}) {
   const mesh = useRef<InstancedMesh>(null)
   useLayoutEffect(() => {
     const o = new Object3D()
@@ -22,7 +24,7 @@ export function StadiumPieces({ pieces, color }: { pieces: StadiumPiece[]; color
     mesh.current!.computeBoundingSphere()
   },[pieces])
   return <instancedMesh ref={mesh} args={[undefined,undefined,pieces.length]} receiveShadow>
-    <boxGeometry /><meshStandardMaterial color={color} roughness={.77} />
+    <boxGeometry /><meshStandardMaterial color={color} roughness={roughness} metalness={metalness} />
   </instancedMesh>
 }
 

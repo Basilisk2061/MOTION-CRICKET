@@ -18,7 +18,7 @@ function SingleFielder({ fielder, onSocket, paused, batsman, ball, returnTarget 
   const collectionYaw = useRef(0)
   const age = useRef(0)
   const throwAge = useRef(0)
-  return <CricketCharacter initial="fielder_ready" paused={paused}
+  return <CricketCharacter initial="fielder_ready" appearance={fielder.id + 12} paused={paused}
     onSocket={position => onSocket('fielder:' + fielder.id, position)} update={(root, dt) => {
     root.position.copy(fielder.position)
     ;(fielder.renderedPosition ??= new Vector3()).copy(root.position)
@@ -45,7 +45,14 @@ function SingleFielder({ fielder, onSocket, paused, batsman, ball, returnTarget 
       case 'THROWING': target = throwYaw; break
       case 'RECOVERING': if (moving) target = playerYaw(dx, dz); break
     }
-    root.rotation.y = yaw.current = turnPlayer(current, target, dt)
+    let facing = turnPlayer(current, target, dt)
+    if (fielder.state === 'CHASING' && moving) {
+      const lag = Math.atan2(Math.sin(facing-target), Math.cos(facing-target))
+      // Allow a bank into the turn, but never run facing against the chase.
+      const limit = Math.PI / 3
+      facing = target + Math.max(-limit, Math.min(limit, lag))
+    }
+    root.rotation.y = yaw.current = facing
     previous.copy(fielder.position)
     if (fielder.state === 'COLLECTING') {
       throwAge.current = 0

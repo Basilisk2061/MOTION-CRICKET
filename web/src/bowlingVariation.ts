@@ -113,7 +113,14 @@ export function generateDelivery(type: BowlerType, random: () => number, beginne
  height=reboundHeight(floor,rebound,t2)
  // Field roles establish off-side -X and leg-side +X for the right-handed batter.
  const lateralTravel = swingAcceleration*(.5*t1*t1+t1*t2)+spinImpulse*t2
- const initialLine=playableInitialLine(targetX-lateralTravel*compensation,lineDraw)
+ const intendedStart=playableInitialLine(targetX-lateralTravel*compensation,lineDraw)
+ const arrival=intendedStart+lateralTravel
+ const edge=arrival<0?-.50:.57
+ const excess=arrival-edge
+ // Trim extreme arrival lines on either side without changing the swing or turn.
+ const initialLine=lineDraw>=.05&&excess*edge>0
+   ? edge+.22*Math.tanh(excess/.22)-lateralTravel
+   : intendedStart
  return { velocity: new Vector3((initialLine-release.x)/(t1+t2),vy,speed),
   bounce: rebound/(flightGravity*t1-vy), bounceZ,targetX,height,tier:0,bowler:type,variation,speed,swingAcceleration,spinImpulse,forwardImpulse,flightGravity }
 }

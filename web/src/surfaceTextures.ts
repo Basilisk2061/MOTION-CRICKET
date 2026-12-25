@@ -35,7 +35,7 @@ export function surfaceTexture(kind: 'pitch'|'wood'|'grass'|'stadium') {
 }
 
 // One mipmapped grain sample and a static base gradient, including on instances.
-export function stadiumMaterial(grain: Texture, base: string): MeshStandardMaterial['onBeforeCompile'] {
+export function stadiumMaterial(grain: Texture, base: string, roughnessVariation = 0): MeshStandardMaterial['onBeforeCompile'] {
   return shader => {
     shader.uniforms.stadiumGrain = { value: grain }
     shader.vertexShader = 'varying vec3 surfacePoint;\nvarying float contactY;\n' +
@@ -51,6 +51,9 @@ export function stadiumMaterial(grain: Texture, base: string): MeshStandardMater
         vec2 grainUV = vec2(surfacePoint.x + surfacePoint.z * .63, surfacePoint.y + surfacePoint.z * .47) * .43;
         float grain = texture2D(stadiumGrain, grainUV).r;
         diffuseColor.rgb *= (.90 + .13 * grain) * (${base});`)
+    if (roughnessVariation) shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>',
+      `#include <roughnessmap_fragment>
+        roughnessFactor = clamp(roughnessFactor + (grain - .5) * ${roughnessVariation}, 0., 1.);`)
   }
 }
 

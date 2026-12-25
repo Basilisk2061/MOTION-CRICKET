@@ -49,7 +49,8 @@ if(require.main===module){
    const pct=(key,i)=>r[key][i]/r.count
    assert(pct('afterStart',0)<.025,'extreme-left suppression remains')
    assert(pct('afterStart',1)>.03&&pct('afterStart',2)>.1,'left and centre remain meaningful with variation-specific movement')
-   assert(pct('afterStart',3)>.15&&pct('afterStart',3)<.55,'useful but not dominant right starts')
+   assert(pct('afterStart',3)>.10&&pct('afterStart',3)<.55,'useful but not dominant right starts')
+   assert(pct('afterFinal',0)+pct('afterFinal',4)<.015,'extreme arrival lines remain rare')
    assert(pct('afterFinal',3)+pct('afterFinal',4)>.04,'right starts can still move back toward stumps with LEG/OUT')
    if(r.name.endsWith('_MIX'))assert(pct('afterFinal',3)+pct('afterFinal',4)>.15,'weighted bowling mixes give useful right-side trajectories')
   }

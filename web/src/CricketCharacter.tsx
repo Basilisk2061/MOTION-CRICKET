@@ -1,24 +1,33 @@
+import { localVisualDiagnostics } from './localVisualDiagnostics'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame, useLoader } from '@react-three/fiber'
-import { AnimationMixer, Group, LoopOnce, LoopRepeat, Vector3, type AnimationAction, type Object3D } from 'three'
+import { AnimationMixer, Group, LoopOnce, LoopRepeat, NoColorSpace, TextureLoader, Vector3, type AnimationAction, type Object3D } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { createBallSockets, type BallGrip } from './characterBall'
 
+import { applyPlayerAppearance } from './playerAppearance'
 export type PlayerMotion = { clip: string; once?: boolean; time?: number; grip?: BallGrip; immediate?: boolean }
 
-export default function CricketCharacter({ initial, keeper = false, facing = 0, update, onSocket, paused }: {
+export default function CricketCharacter({ initial, keeper = false, facing = 0, appearance, update, onSocket, paused }: {
   initial: string
   keeper?: boolean
   facing?: number
+  appearance: number
   update: (root: Group, dt: number, model: Object3D) => PlayerMotion
   onSocket?: (position: Vector3) => void
   paused?: () => boolean
 }) {
   const asset = useLoader(GLTFLoader, '/models/cricket-player.glb')
+  const [uniformMask] = useLoader(TextureLoader, localVisualDiagnostics.skipTint ? [] : ['/models/UniformMask.png'])
   const root = useRef<Group>(null)
   const player = useMemo(() => {
     const model = clone(asset.scene)
+    if (uniformMask) {
+      uniformMask.flipY = false
+      uniformMask.colorSpace = NoColorSpace
+      applyPlayerAppearance(model, appearance, uniformMask)
+    }
     model.traverse(object => {
       if (object.name.startsWith('KeeperGear_')) object.visible = keeper
       if ('isMesh' in object) {
@@ -28,7 +37,7 @@ export default function CricketCharacter({ initial, keeper = false, facing = 0, 
       if ('isSkinnedMesh' in object) object.frustumCulled = false
     })
     return { model, mixer: new AnimationMixer(model), socket: createBallSockets(model), position: new Vector3() }
-  }, [asset, keeper])
+  }, [asset, keeper, appearance, uniformMask])
   const active = useRef<AnimationAction | null>(null)
   const weights = useMemo(() => new Map<AnimationAction, number>(), [player])
 

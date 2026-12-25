@@ -11,14 +11,14 @@ const DELIVERY_YAW = -.65
 const FAST_RUN_START = T.bowlerStartZ - 4.9
 const FAST_GATHER_TIME = 28 / 30
 
-export default function Bowler({ game, onSocket, paused }: {
-  game: Delivery; onSocket: (position: Vector3) => void; paused: () => boolean
+export default function Bowler({ game, onSocket, paused, introType }: {
+  introType?: 'FAST' | 'SPIN'; game: Delivery; onSocket: (position: Vector3) => void; paused: () => boolean
 }) {
-  return <CricketCharacter initial="Idle" onSocket={onSocket} paused={paused} update={(root, _dt, model) => {
+  return <CricketCharacter initial="Idle" appearance={0} onSocket={onSocket} paused={paused} update={(root, _dt, model) => {
     const ready = game.state === 'READY'
     const time = ready ? 0 : game.bowlingTime
     const pose = bowlerPose(time, game.pause, ready)
-    const fast = (ready ? game.bowlerType : game.plan?.bowler ?? game.bowlerType) !== 'SPIN'
+    const fast = (introType ?? (ready ? game.bowlerType : game.plan?.bowler ?? game.bowlerType)) !== 'SPIN'
     const elapsed = Math.max(0, time - game.pause)
     const run = Math.min(1, elapsed / T.runSeconds)
     root.position.copy(pose.root)
@@ -30,7 +30,7 @@ export default function Bowler({ game, onSocket, paused }: {
     // The simulation runs along the wicket line. Use a parallel lane for the model.
     root.position.x = .46
     const approachYaw = playerYaw(0, T.bowlerCreaseZ - T.bowlerStartZ)
-    root.rotation.y = approachYaw
+    root.rotation.y = introType ? .56 : approachYaw
     model.position.set(0, 0, 0)
     if (ready || time < game.pause) return { clip: 'Idle', grip: 'right' }
 
