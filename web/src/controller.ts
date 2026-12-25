@@ -3,7 +3,7 @@ import { Vector3 } from 'three'
 import { watchTransport, isTransportHeartbeat } from './transportHealth'
 import { ConnectionGeneration } from './motionTransport'
 import { PhoneApplicationDebug } from './phoneApplicationDebug'
-import { PUBLIC_RELAY } from './publicSession'
+import { PUBLIC_RELAY, currentSession } from './publicSession'
 import { parsePhone, socketURL, type PhoneMessage } from './phone'
 import { parseBowlingRelease, parseBowlingPose, type BowlingPose, type BowlingRelease } from './bowlingController'
 
@@ -163,15 +163,34 @@ export function useController() {
     let sequence = 0
     let rxCount=0,rxSince=performance.now()
     let opened = false
+    let preferLocal = PUBLIC_RELAY
+    let transport = "LOCAL"
     let stopHealth = () => {}
     const owner = new ConnectionGeneration()
     const connect = () => {
       if (disposed) return
       logTransport('CV', 'RECONNECT ATTEMPT / CONNECT')
       const generation = owner.begin()
-      const ws = new WebSocket(owner.url(socketURL('/cv-ws'), PUBLIC_RELAY, generation)); socket = ws
-      const health = watchTransport(ws, undefined, undefined, generation, owner.reconnects, owner.stalls)
-      stopHealth = health
+      const direct = preferLocal
+      preferLocal = false
+      transport = !PUBLIC_RELAY || direct ? 'LOCAL' : 'RELAY'
+      let ws: WebSocket
+      try {
+        ws = new WebSocket(direct ? 'ws://127.0.0.1:8765/cv?session=' + encodeURIComponent(currentSession())
+          : owner.url(socketURL('/cv-ws'), PUBLIC_RELAY, generation))
+      } catch {
+        if (direct) { connect(); return }
+        owner.retry(generation, connect, '')
+        return
+      }
+      socket = ws
+      let lastLocalSample = performance.now()
+      let firstLocalSample = true
+      const localWatch = direct ? setInterval(() => {
+        if (performance.now() - lastLocalSample > (firstLocalSample ? 15000 : STALE_MS * 2)) ws.close()
+      }, 150) : undefined
+      const health = watchTransport(ws, PUBLIC_RELAY && !direct, undefined, generation, owner.reconnects, owner.stalls)
+      stopHealth = () => { clearInterval(localWatch); health() }
       ws.onopen = () => { if (!owner.owns(generation)) return; connected.current = true; logTransport('CV', opened ? 'OPEN / RECONNECTED' : 'OPEN'); opened = true }
       ws.onmessage = event => {
         if (!owner.owns(generation)) return
@@ -184,6 +203,7 @@ export function useController() {
         if(marker || message)owner.healthy(generation)
         if (marker) bat.current = { message: marker, received: performance.now(), sequence: ++sequence }
         if (message && (!latest.current || message.timestamp>latest.current.message.timestamp)) {
+          if (direct) { lastLocalSample = performance.now(); firstLocalSample = false }
           if (debugTransport) debugCounts.current.cvAccepted++
           const now=performance.now()
           telemetry.current.sampleDtMs=latest.current?(message.timestamp-latest.current.message.timestamp)*1000:0
@@ -195,14 +215,17 @@ export function useController() {
       ws.onerror = () => { if (owner.owns(generation)) { logTransport('CV', 'ERROR'); ws.close() } }
       ws.onclose = event => {
         if (!owner.owns(generation)) return
-        health()
+        stopHealth()
         owner.stalls = health.recoveries()
         logTransport('CV', `CLOSE code=${event.code} reason=${JSON.stringify(event.reason)} clean=${event.wasClean}`)
         connected.current = false
         latest.current = null
         telemetry.current.rxHz=0;rxCount=0;rxSince=performance.now()
         bat.current = null
-        if (!disposed) { logTransport('CV', 'RECONNECT SCHEDULED 1000ms'); owner.retry(generation, connect, event.reason) }
+        if (!disposed) {
+          if (direct) connect()
+          else { preferLocal = PUBLIC_RELAY; owner.retry(generation, connect, event.reason) }
+        }
       }
     }
     connect()
@@ -210,7 +233,7 @@ export function useController() {
       const now = performance.now()
       const age = (received: number | undefined) => received === undefined ? 'NONE' : `${Math.round(now - received)}ms`
       const state = (ws: WebSocket | null | undefined) => ws ? ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'][ws.readyState] : 'NONE'
-      logTransport('STATUS', `CV=${state(socket)} PHONE=${state(phoneSocket.current)} CV age=${age(latest.current?.received)} PHONE age=${age(phone.current?.received)}`)
+      logTransport('STATUS', `CV=${transport}/${state(socket)} CV rate=${telemetry.current.rxHz.toFixed(1)}Hz PHONE=${state(phoneSocket.current)} CV age=${age(latest.current?.received)} PHONE age=${age(phone.current?.received)}`)
       const c = debugCounts.current
       logTransport('COUNTS', `CV raw=${c.cvRaw} accepted=${c.cvAccepted} rawAge=${age(c.cvRawAt || undefined)} PHONE raw=${c.phoneRaw} accepted=${c.phoneAccepted} rawAge=${age(c.phoneRawAt || undefined)} (raw includes non-controller messages)`)
       console.info('[PHONE APPLICATION]',phoneApplication.current?.report(now))

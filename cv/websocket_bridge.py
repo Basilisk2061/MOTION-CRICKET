@@ -1,5 +1,7 @@
 """Latest-state-only local bridge. No network I/O runs on the CV thread."""
 import asyncio
+import hmac
+from http import HTTPStatus
 import json
 import math
 import os
@@ -10,7 +12,7 @@ import uuid
 
 from websockets.asyncio.server import serve
 from websockets.asyncio.client import connect
-from urllib.parse import urlsplit, urlunsplit, urlencode
+from urllib.parse import parse_qs, urlsplit, urlunsplit, urlencode
 from websockets.exceptions import ConnectionClosed
 from transport_health import MotionTransport, retry_delay
 
@@ -113,10 +115,29 @@ class WebSocketBridge:
     async def _serve(self):
         self.loop = asyncio.get_running_loop()
         if self.relay_url:
-            await self._public_relay()
+            await asyncio.gather(self._public_relay(), self._serve_local(public=True))
             return
+        await self._serve_local()
+
+    def _authorize_local(self, socket, request):
+        query = parse_qs(urlsplit(request.path).query)
+        codes = query.get('session', [])
+        if (urlsplit(request.path).path != '/cv' or len(codes) != 1
+                or not re.fullmatch(r'[A-HJ-NP-Z2-9]{6}', codes[0])
+                or not hmac.compare_digest(codes[0], self.session)):
+            return socket.respond(HTTPStatus.FORBIDDEN, 'Invalid tracker session')
+
+    async def _serve_local(self, public=False):
+        try:
+            await self._listen_local(public)
+        except OSError as error:
+            print(f'Loopback CV unavailable: {error}')
+
+    async def _listen_local(self, public):
         async with serve(
             self._client, "127.0.0.1", self.port,
+            origins=['https://'+urlsplit(self.relay_url).netloc] if public else None,
+            process_request=self._authorize_local if public else None,
             compression=None, write_limit=4096, max_queue=1,
             max_size=1024, close_timeout=.5,
         ):
@@ -278,3 +299,4 @@ class WebSocketBridge:
                         f'WS={socket.state.name} sendHz={(self.debug_sends-sends)/(now-at):.1f} '
                         f'sends={self.debug_sends} sendAge={age(self.debug_send_at)} timeouts={self.debug_timeouts}')
             outputs, sends, at = count, self.debug_sends, now
+
