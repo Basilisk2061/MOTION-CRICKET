@@ -76,10 +76,10 @@ for (const [height,speed,clean] of [[.06,5,true],[.06,12,true],[.06,20,false],
 const moving=fieldingClosestApproach(new Vector3(-1,1.2,0),new Vector3(1,1.2,0),
   new Vector3(1,0,0),new Vector3(-1,0,0))
 assert(moving.distance<1e-9 && moving.point.distanceTo(new Vector3(0,1.2,0))<1e-9)
-// Below the normal hand column: vertical distance must participate in minimization.
+// Low hands can meet the ball at knee height instead of reaching down from waist height.
 const sloped=fieldingClosestApproach(new Vector3(.9965,.64,-.1),new Vector3(.9965,.44,.1),new Vector3(),new Vector3())
-assert(sloped.distance<1,'3D sweep finds reachable lower-hand contact missed by flat minimization')
-assert(Math.abs(sloped.point.z+.055)<1e-9,'closest time includes vertical separation')
+assert(sloped.airborne && Math.abs(sloped.distance-.9965)<1e-9)
+assert(Math.abs(sloped.point.z)<1e-9,'low hand contact is centered along the sweep')
 for(const [offset,height] of [[1.001,1.2],[0,2.151]]) {
   const {game,fielding,active}=setup(offset,height,15)
   active.runSpeed=0;game.position.z=1.5
@@ -109,4 +109,19 @@ const movingResult=mover.fielding.update(.05,mover.game.position,mover.game.velo
 assert(movingResult.caught && !mover.active.position.equals(start))
 const expectedContact=fieldingClosestApproach(ballStart,ballEnd,start,mover.active.position)
 assert(mover.game.position.distanceTo(expectedContact.point)<1e-9,'moving fielder captures during relative crossing')
-console.log('PASS swept contact position: slow/moderate ground, waist/chest/decent airborne, hard block, moving relative sweep and lower-hand 3D reach')
+for (const [offset,height,speed,grounded,caught,captured] of [
+  [.43,.46,16,false,true,true], // knee-height, fast horizontal
+  [.20,1.02,23,false,true,true], // central waist-height, near the speed limit
+  [.25,2.05,15,false,true,true], // overhead
+  [.45,2.05,15,false,false,false], // outside overhead reach
+  [.61,.056,4,true,false,true], // rolling pickup
+  [.30,.52,14,true,false,true], // airborne after bounce, no wicket
+]) {
+  const {game,fielding,active}=setup(offset,height,speed)
+  active.runSpeed=0
+  game.position.z=1.5
+  const result=fielding.update(.05,game.position,game.velocity,true,grounded)
+  assert.equal(result.captureBall,captured,`capture at height ${height}, offset ${offset}`)
+  assert.equal(result.caught,caught,`dismissal at height ${height}, bounced ${grounded}`)
+}
+console.log('PASS swept contact: rolling pickup, low/waist/chest/overhead catches, fast horizontal and moving catches, bounced pickup without dismissal, outside-reach miss')

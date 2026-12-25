@@ -129,10 +129,10 @@ export default function Stadium({animatedWicket=false,menu=false}:{animatedWicke
       <planeGeometry args={[.025, mark.length]} /><meshBasicMaterial color="#857858" transparent opacity={.38} depthWrite={false} />
     </mesh>)}
     {[-.35, .87, -17.28, -18.5].map(z => <mesh key={z} position={[0, T.groundY + .003, z]} rotation={[-Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[3.5, .055]} /><meshStandardMaterial color="#e5ddc5" />
+      <planeGeometry args={[3.5, .055]} /><meshStandardMaterial color="#e5ddc5" polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-4} />
     </mesh>)}
     {[-1.32, 1.32].flatMap(x => [-.1, -18.4].map(z => <mesh key={`${x}:${z}`} position={[x, T.groundY + .004, z]} rotation={[-Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[.05, 2.5]} /><meshStandardMaterial color="#e5ddc5" />
+      <planeGeometry args={[.05, 2.5]} /><meshStandardMaterial color="#e5ddc5" polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-4} />
     </mesh>))}
     {!menu&&<>{!animatedWicket&&<Wicket z={.87}/>}<Wicket z={-18.5} /></>}
     <mesh position={[0, .05, -9]} rotation={[-Math.PI / 2, 0, 0]} scale={[1, 1.2, 1]}>

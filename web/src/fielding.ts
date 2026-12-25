@@ -44,6 +44,7 @@ export type Fielder = {
   distanceToBall: number
   handLocal: Vector3
   captureLocal: Vector3
+  captureAirborne?: boolean
   renderedPosition?: Vector3
 }
 
@@ -65,17 +66,26 @@ export type FieldingUpdate = {
   collected: boolean
   captureBall: boolean
 
-  // true only when the ball is intercepted in the air
+  // True only for a clean airborne interception before the ball touches ground.
   caught: boolean
 
   fielder: Fielder | null
   holdPosition: Vector3 | null
 }
 
-export function fielderInteraction(distance: number, speed: number, airborne: boolean) {
-  if (distance > (airborne ? FIELDING.CATCH_RADIUS : FIELDING.COLLECTION_RADIUS)) return 'BEAT'
+function interceptionRadius(height: number, airborne: boolean) {
+  if (!airborne) return FIELDING.COLLECTION_RADIUS
+  // The hands have less lateral reach above shoulder height.
+  return FIELDING.CATCH_RADIUS - .24 * Math.max(0, (height - 1.65) / .5)
+}
+
+export function fielderInteraction(distance: number, speed: number, airborne: boolean, height = 1.2) {
+  const radius = interceptionRadius(height, airborne)
+  if (distance > radius) return 'BEAT'
   if (airborne) {
-    if ((speed <= 18 && distance <= .45) || (speed <= 24 && distance <= .18)) return 'CLEAN'
+    if ((speed <= 12 && distance <= radius) ||
+        (speed <= 18 && distance <= Math.min(.45, radius)) ||
+        (speed <= 24 && distance <= .22)) return 'CLEAN'
     return distance <= .18 ? 'BLOCK' : 'DEFLECT'
   }
   if ((speed <= 8 && distance <= .60) || (speed <= 14 && distance <= .22)) return 'CLEAN'
@@ -86,10 +96,9 @@ export function fielderInteraction(distance: number, speed: number, airborne: bo
 export function fieldingClosestApproach(from: Vector3, to: Vector3, start: Vector3, end: Vector3) {
   const relative = from.clone().sub(start)
   const delta = to.clone().sub(end).sub(relative)
-  // Minimize the existing height-aware volume in each band, in relative 3D space.
-  // Below the hand column, vertical separation must participate in closest approach.
-  const bands = [[0, FIELDING.COLLECTION_HEIGHT], [FIELDING.COLLECTION_HEIGHT, .65],
-    [.65, FIELDING.CATCH_MAX_HEIGHT]]
+  // Clip to each reachable height band before minimizing horizontal separation.
+  // A low catch uses lowered hands instead of reaching toward a fixed hand height.
+  const bands = [[0, FIELDING.COLLECTION_HEIGHT], [FIELDING.COLLECTION_HEIGHT, FIELDING.CATCH_MAX_HEIGHT]]
   let closest: { point: Vector3, center: Vector3, distance: number, airborne: boolean, time: number } | null = null
   for (let index = 0; index < bands.length; index++) {
     const [bottom, top] = bands[index]
@@ -101,9 +110,7 @@ export function fieldingClosestApproach(from: Vector3, to: Vector3, start: Vecto
       low = Math.max(0, Math.min(a,b)); high = Math.min(1, Math.max(a,b))
       if (low > high) continue
     }
-    const offset = relative.clone(), direction = delta.clone()
-    if (index === 1) offset.y -= .65
-    else { offset.y = 0; direction.y = 0 }
+    const offset = relative.clone().setY(0), direction = delta.clone().setY(0)
     const t = Math.max(low, Math.min(high,
       direction.lengthSq() > 1e-9 ? -offset.dot(direction)/direction.lengthSq() : low))
     const distance = offset.addScaledVector(direction,t).length()
@@ -141,7 +148,7 @@ export const FIELDING = {
 
   RUN_SECONDS: 2.85,
 
-  PREDICTION_STEP: 0.10,
+  PREDICTION_STEP: 0.05,
   PREDICTION_MAX_TIME: 3.0,
   PREDICTION_DRAG: 0.88,
 
@@ -346,7 +353,7 @@ export class FieldingController {
   }
 
   private resolveContact(previousBall: Vector3, ball: Vector3, velocity: Vector3,
-    active: Fielder, activeStart: Vector3): FieldingUpdate | null {
+    active: Fielder, activeStart: Vector3, groundedAfterHit: boolean): FieldingUpdate | null {
     let contact: { fielder: Fielder, approach: NonNullable<ReturnType<typeof fieldingClosestApproach>>,
       eligible: boolean, radius: number } | null = null
     const activeApproach = fieldingClosestApproach(previousBall, ball, activeStart, active.position)
@@ -356,8 +363,9 @@ export class FieldingController {
         : fieldingClosestApproach(previousBall, ball, fielder.position, fielder.position)
       if (!approach) continue
       const eligible = fielder === active && active.state === 'CHASING'
-      const radius = eligible ? FIELDING.ACTIVE_INTERCEPTION_REACH
-        : approach.airborne ? FIELDING.CATCH_RADIUS : FIELDING.COLLECTION_RADIUS
+      const normalReach = interceptionRadius(approach.point.y-approach.center.y, approach.airborne)
+      const radius = eligible && approach.point.y-approach.center.y <= 1.65
+        ? FIELDING.ACTIVE_INTERCEPTION_REACH : normalReach
       if (approach.distance <= radius && (!contact || approach.time < contact.approach.time))
         contact = { fielder, approach, eligible, radius }
     }
@@ -373,13 +381,15 @@ export class FieldingController {
       && Math.hypot(localContact.x, localContact.z) <= .22
     let outcome: ReturnType<typeof fielderInteraction> = 'BEAT'
     if (contact) {
-      const normalRadius = contact.approach.airborne ? FIELDING.CATCH_RADIUS : FIELDING.COLLECTION_RADIUS
+      const height = contact.approach.point.y-contact.approach.center.y
+      const normalRadius = interceptionRadius(height, contact.approach.airborne)
       outcome = contact.eligible && contact.approach.distance <= normalRadius
-        ? fielderInteraction(contact.approach.distance, velocity.length(), contact.approach.airborne)
+        ? fielderInteraction(contact.approach.distance, velocity.length(), contact.approach.airborne, height)
         : contact.approach.distance <= .18 ? 'BLOCK' : 'DEFLECT'
-      // Reacted reach is not magnetic possession: only slow, manageable balls
-      // may be secured outside the central clean-contact region.
-      if (contact.eligible && velocity.length() <= (contact.approach.airborne ? 12 : 5)) outcome = 'CLEAN'
+      // A slow rolling ball can be secured across normal ground reach.
+      // Stretch contacts beyond normal reach remain blocks or deflections.
+      if (contact.eligible && !contact.approach.airborne &&
+          contact.approach.distance <= FIELDING.COLLECTION_RADIUS && velocity.length() <= 5) outcome = 'CLEAN'
       // Hand-column vertical distance must not turn a central leg impact into a glance.
       if (inVisualStance && outcome === 'DEFLECT') outcome = 'BLOCK'
     }
@@ -426,9 +436,10 @@ export class FieldingController {
     active.state = 'COLLECTING'
     this.collectionAge = 0
     this.collectionIsCatch = contact.approach.airborne
+    active.captureAirborne = contact.approach.airborne
     const holdPosition = captureAttachment(active, ball)
     return { active: true, collecting: true, collected: false, captureBall: true,
-      caught: contact.approach.airborne, fielder: active, holdPosition }
+      caught: contact.approach.airborne && !groundedAfterHit, fielder: active, holdPosition }
   }
 
   private looseInteraction(active: Fielder, ball: Vector3, velocity: Vector3, airborne: boolean,
@@ -658,11 +669,9 @@ export class FieldingController {
         fielder.runSpeed *
         availableRunTime
 
-      if (
-        distance <=
-        reachableDistance +
-          FIELDING.COLLECTION_RADIUS
-      ) {
+      const height = predicted.y - fielder.position.y
+      if (height <= FIELDING.CATCH_MAX_HEIGHT && time >= reactionRemaining &&
+        distance <= reachableDistance + interceptionRadius(height, height > FIELDING.COLLECTION_HEIGHT)) {
         bestPosition =
           predicted
 
@@ -906,6 +915,7 @@ export class FieldingController {
     ballPosition: Vector3,
     ballVelocity: Vector3,
     ballInPlay: boolean,
+    groundedAfterHit = false,
   ): FieldingUpdate {
     const previousBall = this.previousBall?.clone() ?? ballPosition.clone()
     this.frameDt = dt
@@ -1003,7 +1013,7 @@ export class FieldingController {
         active.reactionAge <
         active.reactionDelay
       ) {
-        const contact = this.resolveContact(previousBall, ballPosition, ballVelocity, active, fielderStart)
+        const contact = this.resolveContact(previousBall, ballPosition, ballVelocity, active, fielderStart, groundedAfterHit)
         if (contact) return contact
         return {
           active: true,
@@ -1036,7 +1046,7 @@ export class FieldingController {
 
       if (
         active.distanceToBall <=
-        FIELDING.DIRECT_CHASE_DISTANCE && ballVelocity.length() <= 8
+        FIELDING.DIRECT_CHASE_DISTANCE && ballPosition.y <= FIELDING.COLLECTION_HEIGHT && ballVelocity.length() <= 2
       ) {
         active.target.set(
           ballPosition.x,
@@ -1110,7 +1120,7 @@ export class FieldingController {
         )
 
       // Only the owning, reacted CHASING fielder receives stretch reach.
-      const contact = this.resolveContact(previousBall, ballPosition, ballVelocity, active, fielderStart)
+      const contact = this.resolveContact(previousBall, ballPosition, ballVelocity, active, fielderStart, groundedAfterHit)
       if (contact) return contact
     }
 

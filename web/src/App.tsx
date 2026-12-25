@@ -26,6 +26,7 @@ import {
 } from './controller'
 
 import { Delivery, DELIVERY } from './delivery'
+import { LANDING_LEAD_SECONDS, predictDeliveryLanding } from './deliveryLanding'
 
 import { phoneStatus } from './phone'
 
@@ -178,6 +179,7 @@ function Play({
 
   const ball =
     useRef<Mesh>(null)
+  const landingMarker = useRef<Group>(null)
   const ballSocket = useRef<VisualBallSocket | null>(null)
   const ballHandoff = useMemo(() => ({
     owner: null as string | null, position: new Vector3(), offset: new Vector3(), initialized: false,
@@ -1089,6 +1091,7 @@ game.step(
 
           game.match.hit &&
             !game.match.result && !game.match.held,
+          game.match.groundAfterHit,
         )
 
 
@@ -1367,6 +1370,20 @@ if (modes.consume(game.match, game.state === 'COMPLETE' || game.state === 'READY
   // After the mixers and before replay capture, move only the one visible ball.
   useFrame((_, dt) => {
     const mesh = ball.current
+    const marker = landingMarker.current
+    if (marker) {
+      const plan = game.plan
+      const landing = !pauseCharacters() && game.state === 'BOWLING' && game.released &&
+        !game.bounced && !game.outcome && plan
+        ? predictDeliveryLanding(game.position, game.velocity, T.groundY + DELIVERY.radius,
+            plan.flightGravity, plan.swingAcceleration, -.65, marker.position)
+        : null
+      marker.visible = landing !== null
+      if (landing !== null) {
+        marker.position.y = T.groundY + .001
+        marker.scale.setScalar(.72 + .28 * Math.min(1, (LANDING_LEAD_SECONDS - landing) / .09))
+      }
+    }
     if (!mesh || pauseCharacters()) return
     const socket = ballSocket.current
     ballSocket.current = null
@@ -1413,6 +1430,18 @@ if (modes.consume(game.match, game.state === 'COMPLETE' || game.state === 'READY
       </group>
 
 
+      <group ref={landingMarker} visible={false}>
+        <mesh rotation-x={-Math.PI / 2}>
+          <ringGeometry args={[.14,.175,40]} />
+          <meshBasicMaterial color="#c5f542" transparent opacity={.9} depthWrite={false}
+            polygonOffset polygonOffsetFactor={-3} polygonOffsetUnits={-6} toneMapped={false} />
+        </mesh>
+        <mesh rotation-x={-Math.PI / 2}>
+          <circleGeometry args={[.14,40]} />
+          <meshBasicMaterial color="#c5f542" transparent opacity={.13} depthWrite={false}
+            polygonOffset polygonOffsetFactor={-3} polygonOffsetUnits={-6} toneMapped={false} />
+        </mesh>
+      </group>
       <mesh
         ref={ball}
         visible={false}
