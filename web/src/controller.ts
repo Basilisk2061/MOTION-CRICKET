@@ -1,3 +1,4 @@
+import type { RemoteCommand, RemoteStatus } from './remoteControls'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Vector3 } from 'three'
 import { watchTransport, isTransportHeartbeat } from './transportHealth'
@@ -131,6 +132,11 @@ export function useController() {
   const phone = useRef<{ message: PhoneMessage; received: number } | null>(null)
   const phoneConnected = useRef(false)
   const bowlRequests = useRef(0)
+  const remoteCommand=useRef<{message:RemoteCommand;received:number}|null>(null)
+  const sendRemoteStatus=(status:RemoteStatus)=>{
+    const ws=phoneSocket.current
+    if(ws?.readyState===WebSocket.OPEN && ws.bufferedAmount<1024)ws.send(JSON.stringify(status))
+  }
   const phoneSocket = useRef<WebSocket | null>(null)
   const bowlStatusSent = useRef({ ready: false, at: -Infinity })
   const bowlingRelease=useRef<{message:BowlingRelease;received:number;sequence:number}|null>(null)
@@ -289,6 +295,7 @@ export function useController() {
           if(pose)bowlingPose.current={message:pose,received:performance.now()}
           const release=parseBowlingRelease(status)
           if(release)bowlingRelease.current={message:release,received:performance.now(),sequence:(bowlingRelease.current?.sequence??0)+1}
+          if(status.type==='remote-command')remoteCommand.current={message:status,received:performance.now()}
           if (status.type === 'REQUEST_BOWL') bowlRequests.current++
           if (status.type === 'phone-status') {
             phoneConnected.current = status.connected === true
@@ -310,5 +317,5 @@ export function useController() {
     return () => { disposed = true; owner.dispose(); stopHealth(); socket?.close(); phoneSocket.current = null }
   }, [])
   return { latest, bat, phone, phoneApplication, phoneConnected, connected, display, telemetry, bowlRequests, publishBowlReady,
-    bowlingRelease,bowlingPose,publishBowlingLab }
+    bowlingRelease,bowlingPose,publishBowlingLab,remoteCommand,sendRemoteStatus }
 }

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
-import { BoxGeometry, InstancedMesh, Matrix4, Object3D, Quaternion, Vector3 } from 'three'
+import { Color, BoxGeometry, InstancedMesh, Matrix4, Object3D, Quaternion, Vector3 } from 'three'
 
 export type StadiumPiece = { position: [number,number,number]; size: [number,number,number]; rotation?: Quaternion }
 
@@ -18,8 +18,11 @@ export function StadiumPieces({ pieces, color, roughness = .77, metalness = 0 }:
     pieces.forEach(({position,size,rotation},i)=>{
       o.position.fromArray(position);o.scale.fromArray(size)
       o.quaternion.copy(rotation ?? new Quaternion())
+      const wear=.5+.5*Math.sin(i*45.38)
+      mesh.current!.setColorAt(i,new Color(1-.05*wear,1-.08*wear,1-.11*wear))
       o.updateMatrix();mesh.current!.setMatrixAt(i,o.matrix)
     })
+    if(mesh.current!.instanceColor) mesh.current!.instanceColor.needsUpdate=true
     mesh.current!.instanceMatrix.needsUpdate = true
     mesh.current!.computeBoundingSphere()
   },[pieces])

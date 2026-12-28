@@ -44,7 +44,7 @@ export function phoneRelay() {
                   &&(m.motion.releaseAt===null||Number.isFinite(m.motion.releaseAt))
                   &&(!m.motion.gyro||[m.motion.gyro.x,m.motion.gyro.y,m.motion.gyro.z].every(Number.isFinite))
                   ?{state:m.motion.state,filtered:m.motion.filtered,peak:m.motion.peak,paceMetric:m.motion.paceMetric,
-                    angle:m.motion.angle,history:m.motion.history,releaseAt:m.motion.releaseAt,...(m.motion.gyro?{gyro:m.motion.gyro}:{}),
+                    angle:m.motion.angle,...(typeof m.motion.window==='boolean'?{window:m.motion.window}:{}),...(Number.isFinite(m.motion.acceleration)?{acceleration:m.motion.acceleration}:{}),...(typeof m.motion.decision==='string'&&/^[A-Z_]{1,48}$/.test(m.motion.decision)?{decision:m.motion.decision}:{}),history:m.motion.history,releaseAt:m.motion.releaseAt,...(m.motion.gyro?{gyro:m.motion.gyro}:{}),
                     ...(Number.isFinite(m.motion.coherence)?{coherence:m.motion.coherence}:{})}:null
                 if(m.type==='BOWLING_POSE'){
                   const q=m.orientation,v=m.angularVelocity
@@ -52,7 +52,7 @@ export function phoneRelay() {
                     ||!q||!v||![q.x,q.y,q.z,q.w,v.x,v.y,v.z].every(Number.isFinite)
                     ||Math.abs(Math.hypot(q.x,q.y,q.z,q.w)-1)>.05||Math.hypot(v.x,v.y,v.z)>80)return
                   const pose=JSON.stringify({type:'BOWLING_POSE',timestamp:m.timestamp,calibrationId:m.calibrationId,
-                    orientation:q,angularVelocity:v,holding:m.holding,swingIntent:m.swingIntent==='IN'||m.swingIntent==='OUT'?m.swingIntent:'NONE',
+                    style:m.style==='SPIN'?'SPIN':'FAST',...(m.spinDelivery==='OFF_SPIN'||m.spinDelivery==='LEG_SPIN'?{spinDelivery:m.spinDelivery}:{}),orientation:q,angularVelocity:v,holding:m.holding,swingIntent:m.swingIntent==='IN'||m.swingIntent==='OUT'?m.swingIntent:'NONE',
                     ...(Number.isFinite(m.angularSpeed)&&m.angularSpeed>=0&&m.angularSpeed<=40?{angularSpeed:m.angularSpeed}:{}),
                     ...(target?{target}:{}),...(motion?{motion}:{})})
                   for(const game of labs.keys())send(game,pose)
@@ -65,10 +65,14 @@ export function phoneRelay() {
                     || Math.abs(Math.hypot(q.x,q.y,q.z,q.w)-1)>.05 || Math.hypot(v.x,v.y,v.z)>80)return
                   if(m.angularSpeed!==undefined&&(!Number.isFinite(m.angularSpeed)||m.angularSpeed<0||m.angularSpeed>40))return
                   const normalized=JSON.stringify({type:'BOWLING_RELEASE',source:m.source,timestamp:m.timestamp,id:m.id,
-                    calibrationId:m.calibrationId,orientation:q,angularVelocity:v,
+                    calibrationId:m.calibrationId,style:m.style==='SPIN'?'SPIN':'FAST',...(m.spinDelivery==='OFF_SPIN'||m.spinDelivery==='LEG_SPIN'?{spinDelivery:m.spinDelivery}:{}),orientation:q,angularVelocity:v,
                     swingIntent:m.swingIntent==='IN'||m.swingIntent==='OUT'?m.swingIntent:'NONE',
                     ...(m.angularSpeed===undefined?{}:{angularSpeed:m.angularSpeed}),...(target?{target}:{})})
                   for(const [game,ready] of labs)if(ready){send(game,normalized);labs.set(game,false)}
+                  return
+                }
+                if(m.type==='remote-command'){
+                  for(const game of games.keys())send(game,data.toString())
                   return
                 }
                 if (m.type === 'REQUEST_BOWL') {
@@ -94,6 +98,7 @@ export function phoneRelay() {
                   if(m.active)labs.set(ws,m.ready);else labs.delete(ws)
                   if(phone)send(phone,JSON.stringify({type:'bowling-lab-state',active:labs.size>0,ready:[...labs.values()].some(Boolean)}))
                 }
+                if(m.type==='remote-status'&&phone)send(phone,data.toString())
                 if (m.type === 'bowl-ready' && typeof m.ready === 'boolean')
                   if(phone)send(phone, JSON.stringify({ type: 'bowl-ready', ready: m.ready }))
               } catch { /* Ignore unrelated game messages. */ }

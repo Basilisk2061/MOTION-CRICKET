@@ -27,6 +27,20 @@ export function surfaceTexture(kind: 'pitch'|'wood'|'grass'|'stadium') {
       c.fillStyle=blot;c.fillRect(x-r,y-r,r*2,r*2)
     }
   }
+  if(kind==='stadium'){
+    for(let i=0;i<850;i++){
+      c.fillStyle='rgba(32,28,18,.16)'
+      c.fillRect(random()*256,random()*256,1,1)
+    }
+    for(let i=0;i<10;i++){
+      let x=random()*256,y=random()*256
+      c.fillStyle='rgba(90,68,37,.034)'
+      c.fillRect(x,y,random()*6,random()*66)
+      c.beginPath();c.moveTo(x,y)
+      for(let j=0;j<8;j++){x+=random()*5-2;y+=random()*4;c.lineTo(x,y)}
+      c.strokeStyle='rgba(64,52,36,.14)';c.lineWidth=.75;c.stroke()
+    }
+  }
   const texture=new CanvasTexture(canvas); texture.colorSpace=SRGBColorSpace
   texture.wrapS=texture.wrapT=RepeatWrapping
   if(kind==='pitch') texture.repeat.set(2,10)
@@ -35,8 +49,10 @@ export function surfaceTexture(kind: 'pitch'|'wood'|'grass'|'stadium') {
 }
 
 // One mipmapped grain sample and a static base gradient, including on instances.
+export const backdropBias={value:0}
 export function stadiumMaterial(grain: Texture, base: string, roughnessVariation = 0): MeshStandardMaterial['onBeforeCompile'] {
   return shader => {
+    shader.uniforms.backdropBias=backdropBias
     shader.uniforms.stadiumGrain = { value: grain }
     shader.vertexShader = 'varying vec3 surfacePoint;\nvarying float contactY;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -46,11 +62,12 @@ export function stadiumMaterial(grain: Texture, base: string, roughnessVariation
         #endif
         surfacePoint = (modelMatrix * surfacePosition).xyz;
         contactY = position.y;`)
-    shader.fragmentShader = 'uniform sampler2D stadiumGrain;\nvarying vec3 surfacePoint;\nvarying float contactY;\n' +
+    shader.fragmentShader = 'uniform float backdropBias; uniform sampler2D stadiumGrain;\nvarying vec3 surfacePoint;\nvarying float contactY;\n' +
       shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
         vec2 grainUV = vec2(surfacePoint.x + surfacePoint.z * .63, surfacePoint.y + surfacePoint.z * .47) * .43;
-        float grain = texture2D(stadiumGrain, grainUV).r;
-        diffuseColor.rgb *= (.90 + .13 * grain) * (${base});`)
+        float grain = texture2D(stadiumGrain, grainUV, backdropBias).r;
+        float stain=texture2D(stadiumGrain,grainUV*vec2(.19,.12)).r;
+        diffuseColor.rgb *= (.58 + .29 * grain + .23*stain) * (${base});`)
     if (roughnessVariation) shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>',
       `#include <roughnessmap_fragment>
         roughnessFactor = clamp(roughnessFactor + (grain - .5) * ${roughnessVariation}, 0., 1.);`)

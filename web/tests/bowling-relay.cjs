@@ -12,20 +12,20 @@ const assert=require('node:assert/strict'),http=require('node:http'),{once}=requ
   await Promise.all([once(phone,'open'),once(game,'open')])
   const state=waitFor(phone,'bowling-lab-state');game.send(JSON.stringify({type:'bowling-lab-state',active:true,ready:true}))
   assert.equal((await state).active,true)
-  const poseMessage={type:'BOWLING_POSE',timestamp:Date.now(),calibrationId:1,orientation:{x:0,y:0,z:0,w:1},angularVelocity:{x:4,y:1,z:0},angularSpeed:4.5,holding:true,swingIntent:'OUT',target:{x:-.5,z:-6},motion:{state:'MOTION_STARTED',filtered:4,peak:5,paceMetric:0,angle:.5,history:[3,4,5],releaseAt:null,gyro:{x:4,y:1,z:0},coherence:.9}}
+  const poseMessage={type:'BOWLING_POSE',style:'SPIN',timestamp:Date.now(),calibrationId:1,orientation:{x:0,y:0,z:0,w:1},angularVelocity:{x:4,y:1,z:0},angularSpeed:4.5,holding:true,swingIntent:'OUT',target:{x:-.5,z:-6},motion:{state:'MOTION_STARTED',filtered:4,peak:5,paceMetric:0,angle:.5,history:[3,4,5],releaseAt:null,gyro:{x:4,y:1,z:0},coherence:.9}}
   const live=waitFor(game,'BOWLING_POSE');phone.send(JSON.stringify(poseMessage));assert.deepEqual(await live,poseMessage)
   assert(require('./tactical-loader.cjs')('bowlingController').parseBowlingPose(poseMessage),'desktop parser accepts live pose')
   const release={type:'BOWLING_RELEASE',source:'TOUCH_RELEASE',timestamp:Date.now(),id:1,calibrationId:1,
    orientation:{x:0,y:0,z:0,w:1},angularVelocity:{x:4,y:1,z:0}}
-  const incoming=waitFor(game,'BOWLING_RELEASE');phone.send(JSON.stringify(release));assert.deepEqual(await incoming,{...release,swingIntent:'NONE'})
+  const incoming=waitFor(game,'BOWLING_RELEASE');phone.send(JSON.stringify(release));assert.deepEqual(await incoming,{...release,style:'FAST',swingIntent:'NONE'})
   const load=require('./tactical-loader.cjs'),{parseBowlingRelease}=load('bowlingController')
   for(const intent of ['IN','OUT','NONE','invalid']){
    const armed=waitFor(phone,'bowling-lab-state');game.send(JSON.stringify({type:'bowling-lab-state',active:true,ready:true}));await armed
    const source=intent==='IN'?'AUTO_MOTION':release.source
-   const received=waitFor(game,'BOWLING_RELEASE');phone.send(JSON.stringify({...release,source,swingIntent:intent,angularSpeed:4.5,target:poseMessage.target}))
+   const received=waitFor(game,'BOWLING_RELEASE');phone.send(JSON.stringify({...release,style:'SPIN',source,swingIntent:intent,angularSpeed:4.5,target:poseMessage.target}))
    const parsed=parseBowlingRelease(await received)
    assert.equal(parsed.swingIntent,intent==='invalid'?'NONE':intent);assert.equal(parsed.angularSpeed,4.5)
-   assert.equal(parsed.source,source)
+   assert.equal(parsed.source,source);assert.equal(parsed.style,'SPIN')
    assert.deepEqual(parsed.target,poseMessage.target,'same selected target survives release')
   }
   const imu=waitFor(game,'phone-controller')

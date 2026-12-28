@@ -34,7 +34,10 @@ export default function Bowler({ game, onSocket, paused, introType, celebrationT
     root.rotation.y = introType ? .56 : approachYaw
     model.position.set(0, 0, 0)
     const celebrating = celebrationTime()
-    if (!ready && celebrating !== null) return { clip: 'celebrate', once: true, time: celebrating }
+    if (celebrating !== null) {
+      root.position.set(.46,0,T.bowlerCreaseZ)
+      return { clip: 'celebrate', once: true, time: celebrating }
+    }
     if (ready || time < game.pause) return { clip: 'Idle', grip: 'right' }
 
     const clip = fast ? 'bowl_fast' : 'bowl_spin'

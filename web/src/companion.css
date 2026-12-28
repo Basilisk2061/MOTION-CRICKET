@@ -1,0 +1,38 @@
+.companion-header {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  width:min(100%,480px); margin:0 auto; border-bottom:1px solid #484848; padding-bottom:8px;
+}
+.companion-header img { width:clamp(94px,28vw,136px); height:auto; object-fit:contain; }
+.companion-header span { color:#aaa; }
+.companion-header span[data-linked=true] { color:#c5f542; }
+.companion-header svg { width:46px; fill:none; stroke:currentColor; stroke-width:1.5; }
+body .phone-controller { background:#141414; overflow:auto; height:auto; padding-block: max(12px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-bottom)); }
+body .phone-stage { width:min(100%,380px); flex:1 0 auto; gap:7px; padding-block:10px; }
+body .phone-stage h1, body .phone-bowling h1 {
+ font:italic 800 clamp(28px,8vw,46px)/1 'Barlow Condensed',Bahnschrift,'Arial Narrow',sans-serif;
+ text-transform:uppercase; margin:6px 0;
+}
+body .phone-stage button { border-radius:0; min-height:44px; margin:0; }
+body .phone-stage .phone-primary, body .phone-bowling .touch-bowl:not(:disabled) { background:#c5f542; color:#141414; }
+body .phone-stage .phone-secondary { width:100%; border-color:#646464; background:#303030; }
+body .phone-stage button:disabled { opacity:.5; }
+.companion-peek { display:grid; justify-items:center; gap:4px; margin-block:4px; }
+body .phone-stage .companion-stick {
+ display:grid; place-items:center; width:clamp(88px,15dvh,126px); aspect-ratio:1; border-radius:50%;
+ border:2px solid #686868; background:#242424; touch-action:none; padding:0;
+}
+.companion-stick span { width:42%; aspect-ratio:1; border:2px solid #c5f542; background:#303030; border-radius:50%; pointer-events:none; }
+body .phone-bowling { padding:12px clamp(12px,4vw,24px); }
+body .phone-bowling>button.lab-pitch-target { height:clamp(115px,23dvh,195px); }
+body .phone-bowling>button:not(.lab-pitch-target),body .phone-bowling .lab-swing-control button { min-height:44px; }
+body .phone-bowling .touch-bowl { min-height:54px; }
+body .phone-bowling .lab-swing-control button[aria-pressed=true] { background:#c5f542; border-color:#c5f542; }
+header.companion-header { position:static; pointer-events:auto; }
+body .phone-bowling { width:100%; min-width:0; }
+body .phone-bowling .lab-swing-control button { min-width:0; padding-inline:5px; font-size:14px; }
+body .phone-bowling > small { display:block; font-size:12px; color:#c5c5c5; }
+body .phone-bowling .lab-swing-control { margin-top:9px; }
+body .phone-bowling .lab-safety { margin:6px 0; }
+body .phone-bowling > p { margin:5px 0; }
+body .phone-bowling > button:not(.lab-pitch-target):not(.touch-bowl) { margin-block:4px; border-radius:0; }
+body .phone-bowling > button.lab-pitch-target { height:clamp(110px,19dvh,170px); }

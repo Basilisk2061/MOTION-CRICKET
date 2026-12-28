@@ -21,7 +21,7 @@ for(let a=-.6;a<.6;a+=.001){const first=bowlingParameters(event(a,a)),next=bowli
 const gentle=bowlingParameters(event(0,0,.5,'IN')),normal=bowlingParameters(event(0,0,4,'IN')),strong=bowlingParameters(event(0,0,20,'IN'))
 assert(gentle.speed<normal.speed&&normal.speed<strong.speed&&strong.speed>22)
 assert(gentle.swingMagnitude<normal.swingMagnitude&&normal.swingMagnitude<strong.swingMagnitude)
-assert(bowlingParameters(event(0,0,1e6)).speed<=T.PACE_MAX);assert.equal(bowlingParameters(event(0,0,.1)).speed,T.PACE_MIN)
+assert(bowlingParameters(event(0,0,1e6)).speed<=150/3.6);assert.equal(bowlingParameters(event(0,0,.1)).speed,120/3.6)
 assert(Math.abs(bowlingParameters(event(0,0,3.01)).speed-neutral.speed)<.02)
 for(const omega of [.5,4,20]){const p=bowlingParameters(event(.2,.2,omega));assert.equal(p.line,bowlingParameters(event(.2,.2,3)).line);assert.equal(p.bounceZ,bowlingParameters(event(.2,.2,3)).bounceZ)}
 function sampled(speeds){const c=new BowlingController();c.calibrate(new Quaternion());speeds.forEach((n,i)=>c.sample(new Quaternion(),new Vector3(n,0,0),100+i*10));return c.release('TOUCH_RELEASE',200,'IN')}
@@ -50,7 +50,7 @@ function flight(intent,pitch=0,yaw=0,omega=4){
 }
 const none=flight('NONE'),inside=flight('IN'),outside=flight('OUT')
 assert.equal(none.swingDisplacement,0);assert(inside.preBounceSwingDisplacement>0&&outside.preBounceSwingDisplacement<0)
-assert(Math.abs(inside.preBounceSwingDisplacement+outside.preBounceSwingDisplacement)<1e-9,'mirrored conventional curves')
+assert(Math.abs(inside.preBounceSwingDisplacement+outside.preBounceSwingDisplacement)<.002,'opposite swing has comparable displacement at equal launch speed')
 assert(Math.abs((inside.bouncePosition.x-none.bouncePosition.x)+(outside.bouncePosition.x-none.bouncePosition.x))<1e-9)
 for(const pitch of [-.6,-.4,0,.35,.6]){
  const g=flight('IN',pitch),f=bowlingFeedback(g)

@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, type RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { BufferGeometry, Float32BufferAttribute, LineSegments, Object3D, Quaternion, ShaderMaterial, Vector3 } from 'three'
+import { hasWicketCinematic } from './wicketCelebration'
 import type { Delivery } from './delivery'
 import type { SessionScore } from './sessionScore'
 import { applyTransforms, captureTransforms, ReplayRecorder, replayResult } from './replayRecorder'
 import { ReplayCamera, type ReplaySession } from './replayPlayback'
 
 type Root=RefObject<Object3D|null>
-export default function ReplayDirector({game,score,replay,roots,hidden,suspended}:{
-  game:Delivery;score:SessionScore;replay:ReplaySession;roots:Root[];hidden:Root[];suspended:boolean}){
+export default function ReplayDirector({game,score,replay,roots,hidden,suspended,wicketPresentation=()=>false}:{
+  wicketPresentation?:()=>boolean;game:Delivery;score:SessionScore;replay:ReplaySession;roots:Root[];hidden:Root[];suspended:boolean}){
   const state=useRef({recorder:new ReplayRecorder(),objects:[] as Object3D[],match:game.match,
     started:false,scoreAtStart:0,resultAt:null as number|null,played:false,lastHeld:false,lastBounce:game.bounceId,
     ball:new Vector3(),nextBall:new Vector3(),
@@ -44,7 +45,7 @@ export default function ReplayDirector({game,score,replay,roots,hidden,suspended
         if(game.match.wicketImpact)event=s.recorder.event('wicket',now-Math.max(0,game.match.age-game.match.wicketImpact.timestamp))||event
         if((game.match.held||game.fieldingHeld)&&!s.lastHeld)event=s.recorder.event('collection',now)||event
         s.lastHeld=game.match.held||game.fieldingHeld
-        if(replayResult(game.match.result)&&s.resultAt===null){
+        if(replayResult(game.match.result)&&s.resultAt===null&&!hasWicketCinematic(game.match.result)){
           s.resultAt=now;replay.pending=true
           if(game.match.result==='FOUR'||game.match.result==='SIX')s.recorder.event('boundary',now)
           else if(!game.match.wicketImpact)s.recorder.event('wicket',now)
@@ -53,7 +54,7 @@ export default function ReplayDirector({game,score,replay,roots,hidden,suspended
         if(s.resultAt===null||now-s.resultAt<=1.6)
           s.recorder.record(now,s.objects,game.position,game.match.hit,event)
         const beat=game.match.result==='BOWLED'?1.5:.85
-        if(!s.played&&s.resultAt!==null&&now-s.resultAt>=beat&&score.totalLegalBalls>s.scoreAtStart){
+        if(!wicketPresentation()&&!s.played&&s.resultAt!==null&&now-s.resultAt>=beat&&score.totalLegalBalls>s.scoreAtStart){
           const clip=s.recorder.clip(game.match.result!,s.resultAt)
           s.played=true;replay.pending=false
           if(clip){

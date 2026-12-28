@@ -1,0 +1,78 @@
+.innings-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  align-items: center;
+  justify-items: start;
+  overflow: auto;
+  padding: clamp(16px, 5vw, 80px);
+  background: #141414a8;
+}
+.innings-panel {
+  box-sizing: border-box;
+  width: min(100%, 460px);
+  padding: clamp(20px, 4vw, 44px);
+  color: #f5f5f5;
+  background: #141414;
+  border-top: 3px solid #c5f542;
+  outline: none;
+  animation: innings-reveal .16s ease-out both;
+}
+@keyframes innings-reveal {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) { .innings-panel { animation: none; } }
+.innings-mode,
+.innings-context {
+  margin: 0;
+  color: #c5c5c5;
+  font-size: 13px;
+}
+.innings-mode {
+  color: #c5f542;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .12em;
+}
+.innings-panel h1,
+.innings-score {
+  font: italic 800 clamp(30px, 5vw, 56px)/1 "Barlow Condensed", "Arial Narrow", Bahnschrift, Impact, sans-serif;
+  text-transform: uppercase;
+  margin: 10px 0 0;
+}
+.innings-score {
+  display: block;
+  font-size: clamp(68px, 11vw, 112px);
+  font-variant-numeric: tabular-nums;
+}
+.innings-context { line-height: 1.55; }
+.innings-dismissal { margin: 12px 0 0; color: #f5f5f5; font-size: 13px; font-weight: 700; }
+.innings-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px 8px;
+  margin: 20px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid #484848;
+}
+.innings-stats dt { color: #c5c5c5; font-size: 12px; }
+.innings-stats dd { margin: 4px 0 0; font-weight: 700; }
+.innings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+.innings-actions button {
+  min-height: 44px;
+  padding: 9px 14px;
+  border: 1px solid #646464;
+  border-radius: 0;
+  background: #303030;
+  color: #f5f5f5;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.innings-actions button:first-child { background: #c5f542; color: #141414; border-color: #c5f542; }
+.innings-actions button:hover,
+.innings-actions button:focus-visible { outline: 2px solid #f5f5f5; outline-offset: 2px; }
+
+.innings-overlay-results { justify-items: center; }
+.innings-overlay-results .innings-panel { margin-block: auto; }

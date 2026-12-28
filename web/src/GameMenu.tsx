@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import AudioSettings from './AudioSettingsPanel'
 import './onboarding.css'
 type Utility = { label: string; open: () => void; disabled?: boolean; pressed?: boolean; keepOpen?: boolean }
-export default function GameMenu({ onSuspend, onMainMenu, modalOpen, utilities }: {
+export default function GameMenu({ onSuspend, onMainMenu, modalOpen, utilities, remoteMenu, onRemoteHandled, onMenuPaused }: {
+  remoteMenu?:'PAUSE'|'RESUME'|null;onRemoteHandled?:()=>void;onMenuPaused?:(value:boolean)=>void;
   onSuspend: (paused: boolean) => void; onMainMenu: () => void; modalOpen: boolean; utilities: Utility[]
 }) {
   const [page, setPage] = useState<'MENU' | 'SETTINGS' | null>(null)
@@ -12,6 +13,12 @@ export default function GameMenu({ onSuspend, onMainMenu, modalOpen, utilities }
     onSuspend(next !== null); setPage(next)
     if (next === null) button.current?.focus()
   }
+  useEffect(()=>{onMenuPaused?.(page!==null)},[page,onMenuPaused])
+  useEffect(()=>{
+    if(!remoteMenu)return
+    if(!modalOpen)change(remoteMenu==='PAUSE'?'MENU':null)
+    onRemoteHandled?.()
+  },[remoteMenu,modalOpen])
   useEffect(() => {
     if (page !== null) panel.current?.querySelector<HTMLButtonElement>('button')?.focus()
     const key = (e: KeyboardEvent) => {

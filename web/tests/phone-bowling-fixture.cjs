@@ -12,8 +12,8 @@ module.exports=function phoneFixture(controller,send){
  function find(predicate,node=tree){if(!node||typeof node!=='object')return null;if(predicate(node))return node
   for(const child of [node.props?.children].flat(Infinity)){if(child==null)continue;const result=find(predicate,child);if(result)return result}return null}
  render()
- return {select(intent){find(n=>n.type==='button'&&n.props.children===intent).props.onClick();render()},
-  selected(intent){return find(n=>n.type==='button'&&n.props.children===intent).props['aria-pressed']},
+ return {select(intent){find(n=>n.type==='button'&&n.props.children===({IN:'Inswing',NONE:'Seam',OUT:'Outswing'}[intent])).props.onClick();render()},
+  selected(intent){return find(n=>n.type==='button'&&n.props.children===({IN:'Inswing',NONE:'Seam',OUT:'Outswing'}[intent])).props['aria-pressed']},
   target(u,v){find(n=>n.props?.className==='lab-pitch-target').props.onPointerDown({clientX:10+200*u,clientY:20+240*v,currentTarget:{getBoundingClientRect:()=>({left:10,top:20,width:200,height:240})}});render()},
   tap(){const clock=Date.now;Date.now=()=>controller.pose()?.timestamp??clock();try{find(n=>n.props?.className?.startsWith('touch-bowl')).props.onClick();render()}finally{Date.now=clock}},
   lift(){const button=find(n=>n.props?.className?.startsWith('touch-bowl'));button.props.onPointerUp?.();render()},

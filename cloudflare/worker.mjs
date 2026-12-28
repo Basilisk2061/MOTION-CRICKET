@@ -1,9 +1,9 @@
 // One ephemeral room per code. Attachments survive hibernation; no stored gameplay.
 export const SESSION = /^[A-HJ-NP-Z2-9]{6}$/
 const TYPES = {
-  phone: ['phone-controller', 'REQUEST_BOWL', 'BOWLING_POSE', 'BOWLING_RELEASE', 'transport-ping'],
+  phone: ['phone-controller', 'REQUEST_BOWL', 'remote-command', 'BOWLING_POSE', 'BOWLING_RELEASE', 'transport-ping'],
   tracker: ['controller', 'bat', 'transport-ping'],
-  game: ['bowl-ready', 'bowling-lab-state', 'transport-ping', 'transport-ack', 'transport-resync'],
+  game: ['bowl-ready', 'remote-status', 'bowling-lab-state', 'transport-ping', 'transport-ack', 'transport-resync'],
 }
 const MOTION_TIMEOUT = 1000, WINDOW = 8
 const metadata = m => m && /^[a-f0-9]{32}$/.test(m.epoch ?? '') && Number.isSafeInteger(m.sequence) && m.sequence > 0

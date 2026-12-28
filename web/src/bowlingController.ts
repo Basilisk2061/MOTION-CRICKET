@@ -1,13 +1,14 @@
 import { Quaternion, Vector3 } from 'three'
 import { BowlingCalibration } from './bowlingCalibration'
-import { BowlingMotion, type MotionDebug } from './bowlingMotion'
+import { BowlingMotion, type MotionDebug, type BowlingStyle } from './bowlingMotion'
 import { clampBowlingTarget, defaultBowlingTarget, type BowlingTarget } from './bowlingTarget'
 import { LAB_TUNING as T, normalizeSwingIntent, swingWorldSign, type SwingIntent } from './bowlingLabTuning'
 export type { SwingIntent } from './bowlingLabTuning'
+export type SpinDelivery = 'OFF_SPIN' | 'LEG_SPIN'
 export type ReleaseSource = 'VOLUME_DOWN' | 'TOUCH_RELEASE' | 'AUTO_MOTION'
 export type BowlingRelease = { type:'BOWLING_RELEASE'; source:ReleaseSource; timestamp:number; id:number;
  calibrationId:number; orientation:{x:number;y:number;z:number;w:number}; angularVelocity:{x:number;y:number;z:number};
- swingIntent?:SwingIntent; angularSpeed?:number; target?:BowlingTarget }
+ style?:BowlingStyle; spinDelivery?:SpinDelivery; swingIntent?:SwingIntent; angularSpeed?:number; target?:BowlingTarget }
 export function volumeDownKey(event: {key:string;code?:string;repeat?:boolean}) {
  return !event.repeat && ['AudioVolumeDown','VolumeDown'].some(key=>event.key===key || event.code===key)
 }
@@ -23,7 +24,7 @@ export function parseBowlingRelease(value: unknown): BowlingRelease | null {
  if(m.target&&![m.target.x,m.target.z].every(Number.isFinite))return null
  return {type:'BOWLING_RELEASE',source:m.source,timestamp:m.timestamp,id:m.id,calibrationId:m.calibrationId,
   orientation:{x:q.x,y:q.y,z:q.z,w:q.w},angularVelocity:{x:v.x,y:v.y,z:v.z},
-  swingIntent:normalizeSwingIntent(m.swingIntent),...(m.angularSpeed===undefined?{}:{angularSpeed:m.angularSpeed}),
+  style:m.style==='SPIN'?'SPIN':'FAST',spinDelivery:m.spinDelivery==='LEG_SPIN'?'LEG_SPIN':'OFF_SPIN',swingIntent:normalizeSwingIntent(m.swingIntent),...(m.angularSpeed===undefined?{}:{angularSpeed:m.angularSpeed}),
   target:clampBowlingTarget(m.target??defaultBowlingTarget())}
 }
 export class TouchRelease {
@@ -44,6 +45,25 @@ export class TapRelease {
 }
 export class BowlingController {
  readonly motion=new BowlingMotion()
+ private selectedSpin:SpinDelivery='OFF_SPIN'
+ get spinDelivery(){return this.selectedSpin}
+ selectSpin(delivery:SpinDelivery){if(!this.holding)this.selectedSpin=delivery}
+ private releaseReference:Quaternion|null=null
+ get hasReleaseOrientation(){return this.releaseReference!==null}
+ captureReleaseOrientation(){
+  if(!this.holding && this.calibration.reference && this.previous &&
+     Date.now()-this.previous.at>=0 && Date.now()-this.previous.at<200) this.releaseReference=this.previous.q.clone()
+ }
+ get style(){return this.motion.style}
+ setStyle(style:BowlingStyle){
+  if(this.holding||this.style===style)return
+  this.motion.style=style
+  this.cancel()
+  this.calibration.reference=null
+  this.samples=[]
+  this.previous=null
+ }
+ private acceleration:number|undefined
  private automatic:BowlingRelease|null=null
  arm(at:number){if(!this.calibration.reference||!this.previous||at-this.previous.at>200)return false;
   this.automatic=null;this.motion.arm(at);this.holding=true;return true}
@@ -58,16 +78,17 @@ export class BowlingController {
   if(!snapshot)return null
   return {type:'BOWLING_POSE',timestamp:snapshot.timestamp,calibrationId:snapshot.calibrationId,
    orientation:snapshot.orientation,angularVelocity:snapshot.angularVelocity,angularSpeed:snapshot.angularSpeed,
-   holding:this.holding,swingIntent:this.swingIntent,target:{...this.target},motion:this.motion.debug()}
+   holding:this.holding,style:this.style,spinDelivery:this.spinDelivery,swingIntent:this.swingIntent,target:{...this.target},motion:{...this.motion.debug(),acceleration:this.acceleration}}
  }
  readonly calibration=new BowlingCalibration()
  private samples: {q:Quaternion;omega:Vector3;at:number}[]=[]
  private previous: {q:Quaternion;at:number} | null=null
  private count=0
  private lastRelease=-Infinity
- sample(raw:Quaternion,gyro:Vector3|null,at:number) {
+ sample(raw:Quaternion,gyro:Vector3|null,at:number,acceleration?:number) {
   if (!raw.toArray().every(Number.isFinite) || raw.lengthSq()<.01 || !Number.isFinite(at)) return
   if(this.previous&&at<=this.previous.at)return
+  this.acceleration=acceleration
   const q=raw.clone().normalize(),dt=this.previous?(at-this.previous.at)/1000:0
   let omega=gyro?.clone() ?? new Vector3()
   if(!gyro && this.previous && dt>0 && dt<.2){
@@ -80,16 +101,21 @@ export class BowlingController {
   omega.clampLength(0,T.MOTION_MAX_RAD_S)
   this.previous={q,at};this.samples.push({q,omega,at})
   this.samples=this.samples.filter(s=>at-s.at<=T.RELEASE_CACHE_MS).slice(-T.RELEASE_SAMPLE_COUNT)
-  const paceMetric=this.motion.update(omega.length(),at,omega)
+  // Compare arm phases in one fixed frame as the phone rotates. Spin uses
+  // wrist roll about the physical screen normal instead of whole-arm speed.
+  const gesture=this.style==='SPIN'?new Vector3(0,0,omega.z):omega.clone().applyQuaternion(q)
+  const paceMetric=this.motion.update(gesture.length(),at,gesture,this.releaseReference ? q.angleTo(this.releaseReference)<.35 : undefined)
   if(paceMetric!==null){
    const event=this.release('AUTO_MOTION',at,this.swingIntent)
    if(event){event.angularSpeed=paceMetric;
-    const releaseOrientation=this.calibration.relative(q)!
+    const releaseOrientation=this.releaseReference
+      ? this.releaseReference.clone().invert().multiply(q).normalize() : this.calibration.relative(q)!
     event.orientation={x:releaseOrientation.x,y:releaseOrientation.y,z:releaseOrientation.z,w:releaseOrientation.w};this.automatic=event}
+   if(!event)this.motion.decision='RELEASE_BLOCKED_BY_CALIBRATION_OR_COOLDOWN'
    this.holding=false
   }
  }
- calibrate(raw:Quaternion) { this.cancel();this.samples=[];this.previous=null;this.target=defaultBowlingTarget();return this.calibration.capture(raw) }
+ calibrate(raw:Quaternion) { this.cancel();this.releaseReference=null;this.samples=[];this.previous=null;this.target=defaultBowlingTarget();return this.calibration.capture(raw) }
  release(source:ReleaseSource,at:number,swingIntent:SwingIntent='NONE'):BowlingRelease|null {
   if(at-this.lastRelease<T.RELEASE_COOLDOWN_MS)return null
   const snapshot=this.snapshot(source,at,swingIntent)
@@ -102,7 +128,7 @@ export class BowlingController {
   if(!this.calibration.reference || !recent.length) return null
   let q=recent[0].q.clone(),omega=new Vector3()
   recent.forEach((s,i)=>{if(i)q.slerp(s.q,1/(i+1));omega.add(s.omega)})
-  q=this.calibration.relative(q)!
+  q=this.releaseReference ? this.releaseReference.clone().invert().multiply(q).normalize() : this.calibration.relative(q)!
   omega.divideScalar(recent.length)
   // Magnitudes avoid cancellation when action direction changes. Trim isolated
   // extremes, while sustained fast samples still produce fast deliveries.
@@ -112,7 +138,7 @@ export class BowlingController {
   const angularSpeed=kept.reduce((sum,n)=>sum+n,0)/kept.length
   return {type:'BOWLING_RELEASE',source,timestamp:at,id:1,calibrationId:this.calibration.id,
    orientation:{x:q.x,y:q.y,z:q.z,w:q.w},angularVelocity:{x:omega.x,y:omega.y,z:omega.z},
-   swingIntent:normalizeSwingIntent(swingIntent),angularSpeed}
+   style:this.style,spinDelivery:this.spinDelivery,swingIntent:normalizeSwingIntent(swingIntent),angularSpeed}
  }
 }
 export type BowlingPose=Omit<BowlingRelease,'type'|'source'|'id'> & {type:'BOWLING_POSE';holding:boolean;motion?:MotionDebug}
@@ -122,7 +148,7 @@ export function parseBowlingPose(value:unknown):BowlingPose|null {
  const release=parseBowlingRelease({...m,type:'BOWLING_RELEASE',source:'TOUCH_RELEASE',id:1})
  if(!release)return null
  return {type:'BOWLING_POSE',timestamp:release.timestamp,calibrationId:release.calibrationId,
-  orientation:release.orientation,angularVelocity:release.angularVelocity,angularSpeed:release.angularSpeed,holding:m.holding,swingIntent:release.swingIntent,
+  orientation:release.orientation,angularVelocity:release.angularVelocity,angularSpeed:release.angularSpeed,holding:m.holding,style:release.style,spinDelivery:release.spinDelivery,swingIntent:release.swingIntent,
   target:release.target,...(m.motion&&['IDLE','READY','PREPARATION','MOTION_STARTED','COOLDOWN'].includes(m.motion.state)
    &&[m.motion.filtered,m.motion.peak,m.motion.paceMetric,m.motion.angle].every(Number.isFinite)
    &&Array.isArray(m.motion.history)&&m.motion.history.length<=60&&m.motion.history.every(Number.isFinite)
@@ -148,16 +174,21 @@ export function bowlingParameters(release:BowlingRelease) {
  const selectedTarget=clampBowlingTarget(release.target??defaultBowlingTarget())
  const lineError=lineInput*T.MAX_RELEASE_LINE_ERROR
  const lengthError=-lengthInput*T.MAX_RELEASE_LENGTH_ERROR
- const swingIntent=normalizeSwingIntent(release.swingIntent)
+ const style=release.style??'FAST'
+ const swingIntent=style==='SPIN'?'NONE':normalizeSwingIntent(release.swingIntent)
  const swingMagnitude=Math.min(T.MAX_USER_SWING,T.BASE_SELECTED_SWING+T.MOTION_SWING_CONTRIBUTION*intensity)
- const speed=T.PACE_MIN+(T.PACE_MAX-T.PACE_MIN)*intensity
+ const spinDelivery=release.spinDelivery??'OFF_SPIN'
+ const [minKmh,maxKmh]=style==='SPIN'
+  ? spinDelivery==='LEG_SPIN'?[70,95]:[75,95]
+  : swingIntent==='NONE'?[120,150]:[115,145]
+ const speed=(minKmh+(maxKmh-minKmh)*intensity)/T.SIM_KMH_PER_UNIT_S
  const bounceZ=clamp(selectedTarget.z+lengthError,T.MIN_PITCH_TARGET,T.MAX_PITCH_TARGET)
  const line=clamp(selectedTarget.x+lineError,-T.LINE_MAX_OFFSET,T.LINE_MAX_OFFSET)
  const flightTime=(bounceZ+18)/speed
- const swingAcceleration=swingWorldSign(swingIntent)*Math.min(swingMagnitude,2*T.MAX_PREBOUNCE_SWING_DISPLACEMENT/(flightTime*flightTime))
- return {source:release.source,orientation:release.orientation,angularSpeed,intensity,yaw,pitch,
+ const swingAcceleration=swingWorldSign(swingIntent)*Math.min(3*swingMagnitude,2*T.MAX_PREBOUNCE_SWING_DISPLACEMENT/(flightTime*flightTime))
+ return {style,spinDelivery,source:release.source,orientation:release.orientation,angularSpeed,intensity,yaw,pitch,
   postDeadzoneYaw:dead(yaw,T.LINE_DEADZONE),postDeadzonePitch:dead(pitch,T.LENGTH_DEADZONE),lineInput,lengthInput,swingIntent,
   swingMagnitude:swingIntent==='NONE'?0:swingMagnitude,swingAcceleration,
   speed,line,bounceZ,selectedTarget,lineError,lengthError,
-  spin:clamp(dead(release.angularVelocity.y,.25)*.25,-1.2,1.2)}
+  spin:style==='SPIN'?(spinDelivery==='LEG_SPIN'?-1:1)*2.8*intensity:0}
 }

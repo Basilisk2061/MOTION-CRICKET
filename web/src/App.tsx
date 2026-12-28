@@ -1,3 +1,4 @@
+import { CameraPeek, RemoteGate, type RemoteMode } from './remoteControls'
 import { localVisualDiagnostics } from './localVisualDiagnostics'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import useAutoHideCursor from './useAutoHideCursor'
@@ -27,7 +28,7 @@ import {
 
 import { Delivery, DELIVERY } from './delivery'
 import { LANDING_LEAD_SECONDS, predictDeliveryLanding } from './deliveryLanding'
-import { wicketCelebrationDelay } from './wicketCelebration'
+import { hasWicketCinematic, WICKET_CINEMATIC_MS, wicketCelebrationDelay } from './wicketCelebration'
 
 import { phoneStatus } from './phone'
 
@@ -87,6 +88,9 @@ import MainMenu from './MainMenu'
 import BowlingLab from './BowlingLab'
 import BattingHud from './BattingHud'
 import { HELP_KEYS, hasSeen, battingFeedback } from './battingHelp'
+import { PhoneGesture } from './PlayGuide'
+import { MatchLoading, MatchReady, preloadMatch } from './MatchLoading'
+import BatCallHintClock from './BatCallHintClock'
 import { WicketPresentationHold } from './wicketLifecycle'
 import type { MenuPage } from './menuNavigation'
 import { VisualBatPosition } from './visualBatPosition'
@@ -135,10 +139,16 @@ function Play({
   onScore,
   introduction,
   introPending,
+  remote,
+  wicketStarted, onWicket, wicketPresentation,
   suspended,
   replay,
 }: {
   replay: ReplaySession
+  remote: RemoteGate
+  wicketStarted: number | null
+  onWicket: () => void
+  wicketPresentation: () => boolean
   suspended: boolean
   session: SessionScore
   modes: GameModes
@@ -194,6 +204,7 @@ function Play({
   const ballHandoff = useMemo(() => ({
     owner: null as string | null, position: new Vector3(), offset: new Vector3(), initialized: false,
   }), [])
+  const peek=useMemo(()=>new CameraPeek(),[])
   const pauseCharacters = () => suspendRef.current || replay.blocked
   const reportSocket = (owner: string, position: Vector3) => {
     if (owner === ballSocketOwner(game.released, game.fieldingHeld, fielding.activeFielder?.id,
@@ -382,7 +393,7 @@ function Play({
     ) => {
       if (
         !suspendRef.current && !introGate.current &&
-        !replay.inputBlocked &&
+        !replay.inputBlocked && !wicketPresentation() &&
         event.code === 'Space' &&
         !event.repeat
       ) {
@@ -411,7 +422,7 @@ function Play({
   // ============================================================
 
   useFrame((_, elapsed) => {
-    if(suspendRef.current){feed.phoneApplication.current?.hold('SUSPENDED');return}
+    if(suspendRef.current){if(peek.yaw||peek.pitch){camera.position.copy(EYES);camera.lookAt(LOOK);peek.update(0,0,0,false)};feed.phoneApplication.current?.hold('SUSPENDED');return}
     if(replay.blocked){
       feed.phoneApplication.current?.hold('REPLAY_BLOCKED');feed.bowlRequests.current=0;feed.publishBowlReady(false,performance.now());bowlGesture.pause();return
     }
@@ -740,16 +751,16 @@ if (introGate.current) {
   return
 }
     if(modes.status==='PLAYING') tactics.update(game,session,fielding)
-const bowlReady = !replay.inputBlocked && phoneBowlAllowed && game.state === 'READY' && !session.complete && modes.status === 'PLAYING'
+const bowlReady = !wicketPresentation() && !replay.inputBlocked && phoneBowlAllowed && game.state === 'READY' && !session.complete && modes.status === 'PLAYING'
 feed.publishBowlReady(bowlReady, now)
 if (feed.bowlRequests.current) {
   feed.bowlRequests.current = 0
-  if(!replay.inputBlocked)requestBowl(game, session, phoneBowlAllowed, modes.status)
+  if(!wicketPresentation() && !replay.inputBlocked)requestBowl(game, session, phoneBowlAllowed, modes.status)
 }
 if (phoneTracked && phone) {
   const q=phone.message.orientation
   if(bowlGesture.update(now,new Quaternion(q.x,q.y,q.z,q.w).normalize(),neutralRotation,phone.received,
-    !replay.inputBlocked && phoneBowlAllowed && game.state === 'READY' && !session.complete && modes.status === 'PLAYING')) requestBowl(game, session, phoneBowlAllowed, modes.status)
+    !wicketPresentation() && !replay.inputBlocked && phoneBowlAllowed && game.state === 'READY' && !session.complete && modes.status === 'PLAYING')) requestBowl(game, session, phoneBowlAllowed, modes.status)
 } else {
   bowlGesture.pause()
 }
@@ -1077,9 +1088,7 @@ game.step(
     if (
       game.state === 'READY'
     ) {
-      if (
-        fieldingStarted.current
-      ) {
+      if (fieldingStarted.current && !wicketPresentation()) {
         fielding.reset()
 
         fieldingStarted.current =
@@ -1174,11 +1183,12 @@ game.step(
         game.releaseFieldThrow(game.position.clone(),velocity,seconds)
       }
     }
-    const result = game.state === 'READY' ? null : game.match.result
+    const result = game.state === 'READY' && !wicketPresentation() ? null : game.match.result
     const presentation = celebration.current
     const changed = result !== presentation.result
     if (changed) {
       presentation.result = result
+      if(hasWicketCinematic(result))onWicket()
       presentation.elapsed = 0
       presentation.fielders.clear()
       if (wicketCelebrationDelay(result) !== null) {
@@ -1386,9 +1396,17 @@ game.step(
     }
 
 
-    camera.lookAt(
-      look,
-    )
+    const peekEnabled=game.state==='READY' && game.camera==='BATSMAN_VIEW' &&
+      remote.status.mode==='WAITING' && !introGate.current && !wicketPresentation() && !replay.inputBlocked && !orbit
+    const fresh=feed.phoneConnected.current && performance.now()<remote.expires
+    peek.update(fresh?remote.x:0,fresh?remote.y:0,dt,peekEnabled)
+    if(peek.yaw||peek.pitch){
+      const distance=EYES.distanceTo(LOOK)
+      const pitch=Math.atan2(LOOK.y-EYES.y,EYES.z-LOOK.z)+peek.pitch
+      look.set(EYES.x+distance*Math.sin(peek.yaw)*Math.cos(pitch),
+        EYES.y+distance*Math.sin(pitch),EYES.z-distance*Math.cos(peek.yaw)*Math.cos(pitch))
+    }
+    camera.lookAt(look)
 
   }, -1)
 
@@ -1414,7 +1432,7 @@ game.step(
     ballSocket.current = null
     const owner = socket?.owner ?? null
     const target = socket?.position ?? game.position
-    if (owner === 'keeper' || !mesh.visible || !ballHandoff.initialized || (game.state === 'READY' && owner === 'bowler')) {
+    if ((game.match.result==='CAUGHT' && owner?.startsWith('fielder:')) || owner === 'keeper' || !mesh.visible || !ballHandoff.initialized || (game.state === 'READY' && owner === 'bowler')) {
       ballHandoff.offset.set(0, 0, 0)
     } else if (owner !== ballHandoff.owner && ballHandoff.owner !== 'bowler') {
       ballHandoff.offset.copy(ballHandoff.position).sub(target)
@@ -1531,6 +1549,7 @@ game.step(
       <group ref={replayFielders}><Fielders
         celebrationTime={celebrationTime}
         fielding={fielding}
+        wicketCatch={()=>game.match.result==='CAUGHT'}
         batsman={BATSMAN_FACING_TARGET}
         ball={game.position}
         returnTarget={FIELD_RETURN_TARGET}
@@ -1552,8 +1571,8 @@ game.step(
         game={game}
         toe={debug.toe}
       /><StadiumParticles game={game} players={[replayBowler,replayKeeper,replayFielders]} paused={pauseCharacters} /></group>
-      <BowlerIntroCamera intro={introduction} bowler={replayBowler} />
-      <ReplayDirector game={game} score={session} replay={replay} suspended={suspended}
+      <BowlerIntroCamera wicketStarted={wicketStarted} intro={introduction} bowler={replayBowler} />
+      <ReplayDirector wicketPresentation={wicketPresentation} game={game} score={session} replay={replay} suspended={suspended}
         roots={[bat,ball,replayBowler,replayKeeper,replayFielders,replayWicket]}
         hidden={[replayEffects,replayTrail,replayGround]}/>
     </>
@@ -1578,7 +1597,13 @@ export default function App() {
   const [bowlingLab,setBowlingLab]=useState(false)
   const [onboarding,setOnboarding]=useState(()=>!hasSeen(HELP_KEYS.tutorial))
   const [helpPaused,setHelpPaused]=useState(false)
-  const suspended=onboarding||helpPaused
+  const [remoteMenu,setRemoteMenu]=useState<'PAUSE'|'RESUME'|null>(null)
+  const [menuPaused,setMenuPaused]=useState(false)
+  const remote=useMemo(()=>new RemoteGate(),[game])
+  const callHint=useRef<HTMLDivElement>(null)
+  const [loading,setLoading]=useState(false)
+  const suspended=onboarding||helpPaused||loading
+  useEffect(()=>{if(callHint.current)callHint.current.hidden=true},[suspended,game])
   useAutoHideCursor(modes.status==='PLAYING' && !suspended)
   useEffect(()=>{
     if(!suspended||modes.status==='MENU')return
@@ -1595,6 +1620,9 @@ export default function App() {
     const timer=setTimeout(scoreChanged,Math.ceil(wicketHold.remaining(performance.now()))+1)
     return()=>clearTimeout(timer)
   },[game.match.wicketImpact,wicketHolding])
+  const [wicketShot,setWicketShot]=useState<{game:Delivery;start:number}|null>(null)
+  const wicketStart=wicketShot?.game===game?wicketShot.start:null
+  const wicketPending=wicketStart!==null
   const [introduction, setIntroduction] = useState<BowlerIntroduction | null>(null)
   const introSeen = useRef<{game: Delivery; over: number} | null>(null)
   const introTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -1604,11 +1632,14 @@ export default function App() {
     setOrbit(false);setGame(next);scoreChanged()
   }
   const chooseMode=(mode: GameMode)=>{
+    preloadMatch()
+    setLoading(true)
     modes.choose(mode)
     const next=new Delivery();next.beginner=beginner
     setOrbit(false);setGame(next);scoreChanged()
   }
   const changeMode=()=>{
+    setLoading(false)
     setHelpPaused(false)
     setMenuPage('MAIN');setBowlingLab(false)
     modes.menu()
@@ -1751,7 +1782,7 @@ export default function App() {
   const calibratedForIntro = !!imu?.calibrated && status==='CONNECTED'
     && !!feed.display.message?.calibrated && !feed.display.stale
   const introPending = !!introduction || (!localVisualDiagnostics.skipIntro && !suspended && calibratedForIntro && modes.status==='PLAYING'
-    && game.state==='READY' && !replay.inputBlocked
+    && game.state==='READY' && !wicketPending && !replay.inputBlocked
     && (introSeen.current?.game!==game || introSeen.current.over!==session.currentOver))
   useEffect(() => {
     if (!introPending || introduction) return
@@ -1771,6 +1802,42 @@ export default function App() {
     window.addEventListener('keydown',skip,true)
     return ()=>{clearTimeout(introTimer.current);window.removeEventListener('keydown',skip,true)}
   },[introduction])
+  useEffect(()=>{
+    if(wicketStart===null)return
+    const finish=()=>setWicketShot(null)
+    const timer=setTimeout(finish,Math.max(0,wicketStart+WICKET_CINEMATIC_MS-performance.now()))
+    const key=(event:KeyboardEvent)=>{
+      if(event.code!=='Space'&&event.key!=='Escape')return
+      event.preventDefault();event.stopImmediatePropagation()
+      if(!event.repeat)finish()
+    }
+    window.addEventListener('keydown',key,true)
+    return()=>{clearTimeout(timer);window.removeEventListener('keydown',key,true)}
+  },[wicketStart])
+  useEffect(()=>{
+    let published=0, modeBefore:RemoteMode='UNAVAILABLE'
+    const tick=()=>{
+      const mode:RemoteMode=(onboarding||modes.status==='MENU'&&!bowlingLab)?'SETUP':wicketPending?'WICKET':modes.status!=='PLAYING'?'UNAVAILABLE':
+        introduction?'INTRO':replay.playing?'REPLAY':replay.inputBlocked?'ACTIVE':menuPaused?'PAUSED':helpPaused?'SETUP':
+        game.state==='READY'&&!introPending&&!orbit?'WAITING':'ACTIVE'
+      remote.setMode(feed.phoneConnected.current?mode:'UNAVAILABLE')
+      const now=performance.now()
+      if(modeBefore!==remote.status.mode || now-published>=250){
+        feed.sendRemoteStatus({...remote.status,issued:now});published=now;modeBefore=remote.status.mode
+      }
+      const incoming=feed.remoteCommand.current
+      feed.remoteCommand.current=null
+      if(!incoming||!remote.accept(incoming.message,incoming.received,now))return
+      switch(incoming.message.action){
+        case 'SKIP_INTRO':if(wicketPending)setWicketShot(null);else setIntroduction(null);break
+        case 'SKIP_REPLAY':replay.skip();break
+        case 'PAUSE':case 'RESUME':setRemoteMenu(incoming.message.action);break
+      }
+    }
+    tick()
+    const timer=setInterval(tick,40)
+    return()=>clearInterval(timer)
+  },[remote,game,modes,feed.remoteCommand,feed.phoneConnected,introduction,introPending,wicketPending,onboarding,menuPaused,helpPaused,replay,orbit,bowlingLab])
   if(modes.status==='MENU') {
     if(bowlingLab)return <BowlingLab feed={feed} onBack={()=>{setBowlingLab(false);setMenuPage('BOWLING')}}/>
     return <MainMenu page={menuPage} onNavigate={setMenuPage} onChoose={chooseMode}
@@ -1780,8 +1847,9 @@ export default function App() {
   }
   return (
     <main className={`batting-view ${introduction?"is-bowler-intro":""}`}>
+      <MatchLoading ready={!loading}/>
       {onboarding?<div className="batting-preplay" aria-hidden="true"><span>Motion Cricket</span><div className="preplay-crease"/></div>:<Canvas
-        frameloop={helpPaused?'never':'always'}
+        frameloop={!loading && helpPaused && !remote.x && !remote.y && !menuPaused?'never':'always'}
         shadows="percentage"
 
         dpr={[
@@ -1806,7 +1874,13 @@ export default function App() {
             180,
         }}
       >
-        <Stadium animatedWicket />
+        <Stadium animatedWicket cinematic={!!introduction || wicketStart!==null || replay.playing} />
+        {loading && <MatchReady onReady={()=>setLoading(false)}/>}
+        <BatCallHintClock key={Number(helpPaused)} element={callHint} ready={()=>
+          !suspended && !menuPaused && !introPending && !wicketPending && !replay.inputBlocked && !axes && source==='PHONE' &&
+          modes.status==='PLAYING' && !session.complete && game.state==='READY' &&
+          !!feed.phone.current?.message.calibrated && phoneStatus(feed.phoneConnected.current,
+            feed.phone.current?.received ?? null,performance.now())==='CONNECTED'} />
 
         <Play
           feed={feed}
@@ -1821,12 +1895,19 @@ export default function App() {
           introduction={introduction} introPending={introPending}
           suspended={suspended}
           replay={replay}
+          remote={remote}
+          wicketStarted={wicketStart}
+          wicketPresentation={()=>wicketPending}
+          onWicket={()=>setWicketShot({game,start:performance.now()+(1000*(wicketCelebrationDelay(game.match.result)??0))})}
         />
       </Canvas>}
+      {!suspended&&!menuPaused&&<div ref={callHint} className="bat-call-hint" hidden>
+        <PhoneGesture/><strong>RAISE YOUR PHONE</strong><span>Hold briefly to call the bowler.</span>
+      </div>}
       <ReplayOverlay session={replay}/>
 
       <>
-      <BattingHud modes={modes} game={game} beginner={beginner}
+      <BattingHud remoteMenu={remoteMenu} onRemoteHandled={()=>setRemoteMenu(null)} onMenuPaused={setMenuPaused} modes={modes} game={game} beginner={beginner}
         onMainMenu={changeMode}
         onAssist={value=>{setBeginner(value);game.beginner=value}}
         phoneStatus={status} calibrated={!!imu?.calibrated} debug={axes}
@@ -2232,7 +2313,7 @@ export default function App() {
         )}
 
 
-      {!onboarding && (!session.complete || wicketHolding) && game.match.result &&
+      {!onboarding && (!session.complete || wicketHolding || wicketPending) && game.match.result &&
         game.state !==
           'READY' && (
           <div
@@ -2251,6 +2332,7 @@ export default function App() {
 
       <div className="session-total"><span>{modes.mode === 'FREE_PLAY' ? 'SCORE' : 'RUNS'}</span><strong>{modes.mode === 'FREE_PLAY' ? session.total : `${session.total}/${session.wickets}`}</strong><span className="score-state">{session.overNotation} OVERS<small>{session.bowlerType === 'FAST' ? 'FAST BOWLER' : 'SPINNER'}</small></span>
         {modes.mode === 'TARGET_CHASE' && <span className="chase-hud">TARGET {modes.target}<small>NEED {modes.runsNeeded} FROM {modes.ballsRemaining}</small></span>}</div>
+      {wicketPending && <button className="bowler-intro-skip" type="button" aria-label="Skip wicket celebration" onClick={()=>setWicketShot(null)}><span className="replay-skip">SKIP <span>SPACE / ESC</span></span></button>}
       {introduction && <button type="button" className="bowler-intro-skip" aria-label="Skip bowler introduction" onClick={()=>setIntroduction(null)}><BowlerIntroGraphic intro={introduction}/></button>}
       {axes && <aside>
         {axes && (
@@ -2319,7 +2401,7 @@ export default function App() {
 
       </aside>}
       </>
-      {!wicketHolding && !replay.inputBlocked && <ModeOverlay modes={modes} phoneConnected={feed.phoneConnected.current} onChoose={chooseMode} onBegin={()=>{modes.begin();scoreChanged()}} onAgain={playAgain} onMenu={changeMode}/>}
+      {!wicketHolding && !wicketPending && !replay.inputBlocked && <ModeOverlay modes={modes} phoneConnected={feed.phoneConnected.current} onChoose={chooseMode} onBegin={()=>{modes.begin();scoreChanged()}} onAgain={playAgain} onMenu={changeMode}/>}
     </main>
   )
 }

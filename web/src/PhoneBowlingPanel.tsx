@@ -1,3 +1,5 @@
+import { CompanionHeader } from './CompanionControls'
+import './companion.css'
 import { useEffect, useState } from 'react'
 import type { BowlingController, SwingIntent } from './bowlingController'
 import { bowlingPreview } from './bowlingPreview'
@@ -24,11 +26,20 @@ export default function PhoneBowlingPanel({controller,connected,fresh,enabled,re
  const intent=bowlingPreview(controller.pose()).controls
  const target=controller.target,uv=pitchTargetUV(target)
  return <div className="phone-bowling">
-  <div className="phone-heading"><span className="eyebrow">Motion Cricket / Experimental</span><span>{connected?'CONNECTED':'DISCONNECTED'}</span></div>
+  <CompanionHeader connected={connected}/>
   <h1>BOWLING LAB</h1><p className="lab-safety">Keep the phone securely in your hand. NEVER throw or release the phone.</p>
   {!enabled && <button onClick={enable}>ENABLE MOTION</button>}
+  <div className="lab-swing-control"><span>BOWLING STYLE</span><div role="group" aria-label="Bowling style">
+   {(['FAST','SPIN'] as const).map(style=><button key={style} type="button" disabled={held||!ready}
+    aria-pressed={controller.style===style} onClick={()=>{controller.setStyle(style);refreshTarget(n=>n+1)}}>
+    {style==='FAST'?'Fast bowling':'Spin bowling'}
+   </button>)}
+  </div></div>
   <button onClick={calibrate} disabled={!fresh||held}>CALIBRATE BOWLING</button>
-  <p>{!fresh?'Waiting for sensors':!controller.calibration.reference?'Hold your natural bowling grip, then calibrate.':!ready?'DELIVERY ACTIVE':held?'Perform your bowling action. Keep holding the phone securely.':'Choose target and swing, then press READY TO BOWL.'}</p>
+  <p>{!fresh?'Waiting for sensors':!controller.calibration.reference?'Calibrate in your selected bowling grip.':!ready?'DELIVERY ACTIVE':held?controller.style==='SPIN'?'Cock your wrist, then roll it forward. Keep holding the phone.':'Gather, then swing your arm forward. Keep holding the phone.':'Choose target and swing, then press READY TO BOWL.'}</p>
+  <button type="button" disabled={!fresh||held||!controller.calibration.reference}
+   onClick={()=>{controller.captureReleaseOrientation();refreshTarget(n=>n+1)}}>{controller.hasReleaseOrientation?'UPDATE RELEASE POSE':'SET RELEASE POSE (OPTIONAL)'}</button>
+  <small>Hold the phone in your comfortable delivery release pose before setting it.</small>
   <div className="lab-target-heading">BATSMAN / CREASE</div>
   <button type="button" className="lab-pitch-target" aria-label="Select bowling bounce target" disabled={held||!ready}
    onPointerDown={event=>{
@@ -50,10 +61,18 @@ export default function PhoneBowlingPanel({controller,connected,fresh,enabled,re
   </button>
   <div className="lab-target-caption"><span>LEG</span><span>BOWLER</span><span>OFF</span></div>
   <p>TARGET: {lineLabel(target.x)} · {lengthLabel(target.z)}{intent&&playableDelivery(intent)&&<> · READY</>}</p>
-  <div className="lab-swing-control"><span>SWING</span><div role="group" aria-label="Swing intent">
-   {(['IN','NONE','OUT'] as const).map(intent=><button key={intent} type="button" disabled={held}
-    aria-pressed={swingIntent===intent} onClick={()=>setSwingIntent(intent)}>{intent}</button>)}
-  </div></div>
+  {controller.style==='FAST'&&<div className="lab-swing-control"><span>FAST DELIVERY</span><div role="group" aria-label="Swing intent">
+   {(['IN','NONE','OUT'] as const).map(intent=><button key={intent} type="button" disabled={held||!ready}
+    aria-pressed={swingIntent===intent} onClick={()=>setSwingIntent(intent)}>{intent==='NONE'?'Seam':intent==='IN'?'Inswing':'Outswing'}</button>)}
+  </div></div>}
+  {controller.style==='SPIN'&&<div className="lab-swing-control"><span>SPIN DELIVERY</span>
+   <div role="group" aria-label="Spin delivery">
+    {(['OFF_SPIN','LEG_SPIN'] as const).map(delivery=><button key={delivery} type="button" disabled={held||!ready}
+     aria-pressed={controller.spinDelivery===delivery} onClick={()=>{controller.selectSpin(delivery);refreshTarget(n=>n+1)}}>
+     {delivery==='OFF_SPIN'?'Off spin':'Leg spin'}
+    </button>)}
+   </div>
+  </div>}
   <button className={`touch-bowl ${held?'armed':''}`} disabled={!canArm||held}
    onClick={()=>{
     if(canArm&&!held){controller.arm(Date.now());refreshTarget(n=>n+1)}

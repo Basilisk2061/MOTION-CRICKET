@@ -10,6 +10,7 @@ import type { GameMode } from './gameMode'
 import { MENU_CHOICES, menuBack, type MenuPage } from './menuNavigation'
 import './gameMenu.css'
 import GuidedSetup from './GuidedSetup'
+import PlayGuide from './PlayGuide'
 import AudioSettings from './AudioSettingsPanel'
 import { HELP_KEYS, hasSeen } from './battingHelp'
 import type { SetupStatus } from './onboarding'
@@ -58,6 +59,7 @@ export default function MainMenu({page,onNavigate,onChoose,onLab,setupStatus,onS
  onChoose:(mode:GameMode)=>void;onLab:()=>void;setupStatus:SetupStatus;onSetupDone:()=>void}){
  const [guide,setGuide]=useState<number|null>(()=>hasSeen(HELP_KEYS.tutorial)?null:0)
  const [firstVisit,setFirstVisit]=useState(()=>!hasSeen(HELP_KEYS.tutorial))
+ const [howTo,setHowTo]=useState(false)
  const closeGuide=()=>{setGuide(null);setFirstVisit(false);onSetupDone()}
  const [selected,setSelected]=useState(0),buttons=useRef<(HTMLButtonElement|null)[]>([])
  const choices=MENU_CHOICES[page]
@@ -65,7 +67,7 @@ export default function MainMenu({page,onNavigate,onChoose,onLab,setupStatus,onS
  const activate=(index:number)=>{
   if(page==='MAIN'){
    if(index===0)onNavigate('PLAY')
-   if(index===1)setGuide(0)
+   if(index===1)setHowTo(true)
    if(index===2)onNavigate('SETTINGS')
    if(index===3)onNavigate('CREDITS')
    return
@@ -76,11 +78,14 @@ export default function MainMenu({page,onNavigate,onChoose,onLab,setupStatus,onS
   else if(choice.mode)onChoose(choice.mode)
   else if(choice.lab)onLab()
  }
- useEffect(()=>setSelected(0),[page])
+ useEffect(()=>{
+  setSelected(0)
+  if(page!=='MAIN' && guide===null)buttons.current[0]?.focus()
+ },[page,guide])
  useEffect(()=>{
   const count=page==='MAIN'?mainOptions.length:choices.length+1
   const key=(e:KeyboardEvent)=>{
-   if(guide!==null)return
+   if(guide!==null||howTo||e.defaultPrevented)return
    if((e.target as HTMLElement)?.matches('input,select,textarea'))return
    if(e.key==='Escape' && page!=='MAIN'){e.preventDefault();onNavigate(menuBack(page))}
    if(e.key==='ArrowUp'||e.key==='ArrowDown'){
@@ -91,7 +96,7 @@ export default function MainMenu({page,onNavigate,onChoose,onLab,setupStatus,onS
    if(e.key==='Enter' && !(e.target instanceof HTMLButtonElement)){e.preventDefault();activate(selected)}
   }
   window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)
- },[page,selected,onNavigate,choices,guide])
+ },[page,selected,onNavigate,choices,guide,howTo])
  return <main className="game-menu-screen">
   {!localVisualDiagnostics.skipMenuScene && <Canvas shadows="percentage" dpr={[1,1.35]} camera={{position:[.12,.43,2.85],fov:42,near:.03,far:180}}><MenuGround/></Canvas>}
   <section className="game-menu-content" aria-label={page==='MAIN'?'Main menu':page}>
@@ -115,6 +120,7 @@ export default function MainMenu({page,onNavigate,onChoose,onLab,setupStatus,onS
    </div>
   </section>
   <footer className="game-menu-footer">&uarr; &darr; Navigate <span>Enter Select</span>{page!=='MAIN'&&<span>Esc Back</span>}</footer>
+  {howTo&&<PlayGuide onClose={()=>setHowTo(false)}/>}
   {guide!==null&&<GuidedSetup initialStep={guide} firstVisit={firstVisit} status={setupStatus}
     onClose={closeGuide} onComplete={()=>{closeGuide();onNavigate('BATTING')}}/>}
  </main>

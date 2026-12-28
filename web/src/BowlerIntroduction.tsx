@@ -1,3 +1,4 @@
+import { WICKET_CINEMATIC_MS } from './wicketCelebration'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
 import { Object3D, PerspectiveCamera, Vector3, type Group } from 'three'
@@ -10,8 +11,9 @@ const ease = (t: number) => {
   return x*x*(3-2*x)
 }
 
-export function BowlerIntroCamera({ intro, bowler }: {
+export function BowlerIntroCamera({ intro, bowler, wicketStarted = null }: {
   intro: BowlerIntroduction | null
+  wicketStarted?: number | null
   bowler: React.RefObject<Group | null>
 }) {
   const camera = useThree(state => state.camera)
@@ -20,7 +22,7 @@ export function BowlerIntroCamera({ intro, bowler }: {
   const target = useMemo(() => new Vector3(), [])
   const active = useRef(false)
   useFrame(() => {
-    if (!intro || !bowler.current?.children[0]) {
+    if ((!intro && (wicketStarted===null || performance.now()<wicketStarted)) || !bowler.current?.children[0]) {
       if (active.current) {
         camera.position.copy(saved.position)
         camera.quaternion.copy(saved.quaternion)
@@ -33,11 +35,12 @@ export function BowlerIntroCamera({ intro, bowler }: {
       saved.position.copy(camera.position)
       saved.quaternion.copy(camera.quaternion)
     }
-    const age = performance.now()-intro.started
+    const age = performance.now()-(wicketStarted ?? intro!.started)
+    const wicket = wicketStarted !== null
     const player = bowler.current.children[0].position
-    const mix = ease(age/360)*ease((BOWLER_INTRO_MS-age)/420)
-    shot.position.copy(player).add(target.set(.91-age*.00008,1.53,1.23))
-    shot.lookAt(target.set(-.22,1.39,.05).add(player))
+    const mix = ease(age/360)*ease(((wicket ? WICKET_CINEMATIC_MS : BOWLER_INTRO_MS)-age)/420)
+    shot.position.copy(player).add(target.set(.91-age*.00008,1.53,wicket?2.35:1.23))
+    shot.lookAt(target.set(-.22,wicket?1.28:1.39,.05).add(player))
     camera.position.copy(saved.position).lerp(shot.position,mix)
     camera.quaternion.copy(saved.quaternion).slerp(shot.quaternion,mix)
   }, .65)

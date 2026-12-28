@@ -52,6 +52,11 @@ function lifecycle(result){
   if(i===60){match.result=result;game.state='COMPLETE';if(result==='BOWLED')match.wicketImpact={timestamp:match.age}}
   render(t)
  }
+ if(result==='BOWLED'||result==='CAUGHT'){
+  assert(!replay.inputBlocked,'wicket cinematic replaces the automatic replay for this result')
+  assert(score.consume(match));render(3);assert(!replay.playing)
+  return
+ }
  assert(replay.pending);assert(!replay.blocked,'live outcome first')
  for(let i=61;i<170;i++){
   liveBail.position.y=(i-60)/60;render(i/60)
@@ -61,7 +66,6 @@ function lifecycle(result){
  render(3)
  assert(replay.playing,'eligible result triggers after hold and scoring')
  assert(replay.playback.clip.events.some(e=>e.type==='bounce'))
- if(result==='BOWLED')assert(replay.playback.clip.end>=2.45,'recorded full wicket hold')
  liveBat.position.set(99,99,99);liveBall.position.set(88,88,88);liveBail.position.set(77,77,77)
  for(let i=0;i<30;i++)render(3+i/60)
  assert(draws.at(-1).bat.x<2,'live controller does not control replay bat')
@@ -92,10 +96,10 @@ assert(app.includes('feed.bowlRequests.current=0;feed.publishBowlReady(false,per
 // Execute the actual early-return branch, not just an equivalent mock guard.
 const source=ts.createSourceFile('App.tsx',app,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX)
 let mainFrame
-function visit(node){if(ts.isCallExpression(node)&&node.expression.getText(source)==='useFrame'&&node.arguments[0]?.getText(source).includes('if(suspendRef.current)return'))mainFrame=node.arguments[0].getText(source);ts.forEachChild(node,visit)}
+function visit(node){if(ts.isCallExpression(node)&&node.expression.getText(source)==='useFrame'&&node.arguments[0]?.getText(source).includes('if(replay.blocked){'))mainFrame=node.arguments[0].getText(source);ts.forEachChild(node,visit)}
 visit(source)
 const mainModule={exports:{}},mainCode=ts.transpileModule('module.exports='+mainFrame,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText
-let readiness,gesturePaused=0;const feed={bowlRequests:{current:4},publishBowlReady:value=>{readiness=value}}
+let readiness,gesturePaused=0;const feed={phoneApplication:{current:null},bowlRequests:{current:4},publishBowlReady:value=>{readiness=value}}
 new Function('suspendRef','replay','feed','performance','bowlGesture','module',mainCode)({current:false},{blocked:true},feed,{now:()=>1},{pause:()=>gesturePaused++},mainModule)
 assert.doesNotThrow(()=>mainModule.exports(null,.016));assert.equal(feed.bowlRequests.current,0);assert.equal(readiness,false);assert.equal(gesturePaused,1)
 console.log('PASS: all eligible results, non-highlights excluded, bounded independent transforms, recorded bat/ball/wickets/fielders/keeper, live scoring safety/hold, skip capture, phone guards, next-delivery reset')

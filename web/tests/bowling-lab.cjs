@@ -9,7 +9,7 @@ function load(name){
 }
 const {MENU_CHOICES,menuBack}=load('menuNavigation'),{GameModes}=load('gameMode'),{SessionScore}=load('sessionScore')
 assert.equal(MENU_CHOICES.MAIN[0].page,'PLAY')
-assert.equal(MENU_CHOICES.PLAY[0].page,'BATTING');assert.equal(MENU_CHOICES.PLAY[1].page,'BOWLING')
+assert.equal(MENU_CHOICES.PLAY[0].page,'BATTING');assert.equal(MENU_CHOICES.PLAY[1].lab,true)
 assert.equal(MENU_CHOICES.BOWLING[0].lab,true)
 assert.equal(menuBack('BOWLING'),'PLAY');assert.equal(menuBack('BATTING'),'PLAY');assert.equal(menuBack('PLAY'),'MAIN')
 const score=new SessionScore(),modes=new GameModes(score,()=>.5)
@@ -36,7 +36,7 @@ const center=bowlingParameters(event()),left=bowlingParameters(event(0,.3)),righ
 assert(left.line>center.line && right.line<center.line);assert.equal(center.line,-.12)
 assert(bowlingParameters(event(.3)).bounceZ<center.bounceZ);assert(bowlingParameters(event(-.3)).bounceZ>center.bounceZ)
 assert(bowlingParameters(event(0,0,10)).speed>center.speed);assert(bowlingParameters(event(0,0,.1)).speed<center.speed)
-assert(bowlingParameters(event(0,0,3,2)).spin>0);assert(bowlingParameters(event(0,0,3,-2)).spin<0)
+assert(bowlingParameters(event(0,0,3,2)).spin===0);assert(bowlingParameters(event(0,0,3,-2)).spin===0)
 assert.equal(bowlingParameters(event(0,0,3,.1)).spin,0)
 assert.deepEqual(bowlingParameters(event()),center)
 assert(Math.abs(bowlingParameters(event(.001,.001)).speed-center.speed)<.001)
@@ -44,13 +44,13 @@ assert.equal(bowlingParameters(event(.001,.001)).line,center.line,'orientation m
 assert.equal(bowlingParameters(event(.001,.001)).bounceZ,center.bounceZ)
 for(const pitch of [-.8,0,.8])for(const yaw of [-.8,0,.8])for(const omega of [0,4,40]){
  const p=bowlingParameters(event(pitch,yaw,omega,2)),g=new BowlingPhysics()
- assert(p.speed>=11 && p.speed<=23 && Math.abs(p.line)<=1 && p.bounceZ>=-10 && p.bounceZ<=-1.2+1e-9 && Math.abs(p.spin)<=1.2)
+ assert(p.speed*3.6>=115 && p.speed*3.6<=150 && Math.abs(p.line)<=1 && p.bounceZ>=-10 && p.bounceZ<=-1.2+1e-9 && Math.abs(p.spin)<=1.2)
  assert(g.release(p));assert(!g.release(p))
  let traveled=false
  for(let i=0;i<3000 && g.state==='FLIGHT';i++){
   const old=g.position.clone();g.step(1/240)
   assert(g.position.toArray().every(Number.isFinite));assert(g.velocity.toArray().every(Number.isFinite))
-  assert(g.position.distanceTo(old)<.16,'continuous simulated flight')
+  assert(g.position.distanceTo(old)<p.speed/240+.02,'continuous simulated flight')
   traveled=traveled||g.position.z>=-.7
  }
  assert(g.bounced);assert(traveled);assert(Math.abs(g.bouncePosition.z-p.bounceZ)<1e-7)

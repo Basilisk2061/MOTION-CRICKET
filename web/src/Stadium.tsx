@@ -1,3 +1,6 @@
+import MicroTurf from './MicroTurf'
+import { turfMaps } from './turfMaps'
+import { finish, useQuality } from './stadiumFinish'
 import { STADIUM_TERRAIN_Y, STADIUM_TERRAIN_CENTER_Z, STADIUM_TERRAIN_SIZE } from './stadiumTerrain'
 import { useEffect, useMemo } from 'react'
 import { useThree } from '@react-three/fiber'
@@ -5,7 +8,7 @@ import { ACESFilmicToneMapping, Path, Shape, ShapeGeometry } from 'three'
 import Grandstands from './Grandstands'
 import { GAMEPLAY as T, MATCH } from './gameplayTuning'
 import Wicket from './Wicket'
-import { groundDetail, surfaceTexture } from './surfaceTextures'
+import { backdropBias, groundDetail } from './surfaceTextures'
 
 const shaftVertex = `
   varying vec2 shaftUV;
@@ -20,17 +23,23 @@ const shaftFragment = `
     float width=mix(.26,.075,shaftUV.y);
     float edge=1.-smoothstep(0.,width,abs(shaftUV.x-.5));
     float ends=smoothstep(0.,.28,shaftUV.y)*(1.-smoothstep(.64,1.,shaftUV.y));
-    gl_FragColor=vec4(.96,.78,.55,.10*edge*ends);
+    gl_FragColor=vec4(.96,.78,.55,.062*edge*ends);
     #include <colorspace_fragment>
   }
 `
 
-export default function Stadium({animatedWicket=false,menu=false}:{animatedWicket?:boolean;menu?:boolean}) {
+export default function Stadium({animatedWicket=false,menu=false,cinematic=false}:{animatedWicket?:boolean;menu?:boolean;cinematic?:boolean}) {
   const renderer = useThree(state => state.gl)
-  const pitch = useMemo(()=>surfaceTexture('pitch'),[])
-  const grass = useMemo(()=>surfaceTexture('grass'),[])
+  const quality=useQuality()
+  useEffect(()=>{
+    backdropBias.value=quality!=='Low' && (menu||cinematic)?1.75:0
+    return ()=>{backdropBias.value=0}
+  },[quality,menu,cinematic])
+  const resolution=quality==='Low'?1024:quality==='High'?3072:2048
+  const pitch=finish('pitch')
+  const skyMaps=useMemo(()=>({clouds:{value:finish('cloud')}}),[])
+  const [grass,grassNormal,grassRough]=turfMaps()
   const [pitchNormal,pitchRough] = useMemo(()=>groundDetail('pitch'),[])
-  const [grassNormal,grassRough] = useMemo(()=>groundDetail('grass'),[])
   const surroundings = useMemo(() => {
     const half = STADIUM_TERRAIN_SIZE / 2
     const outline = new Shape().moveTo(-half,-half).lineTo(half,-half)
@@ -50,13 +59,13 @@ export default function Stadium({animatedWicket=false,menu=false}:{animatedWicke
     return geometry
   },[])
   useEffect(()=>()=>surroundings.dispose(),[surroundings])
-  useEffect(()=>()=>{[pitch,grass,pitchNormal,pitchRough,grassNormal,grassRough].forEach(t=>t.dispose())},
-    [pitch,grass,pitchNormal,pitchRough,grassNormal,grassRough])
+  useEffect(()=>()=>{[pitchNormal,pitchRough].forEach(t=>t.dispose())},
+    [pitchNormal,pitchRough])
   useEffect(() => {
     const exposure = renderer.toneMappingExposure
     const toneMapping = renderer.toneMapping
     renderer.toneMapping = ACESFilmicToneMapping
-    renderer.toneMappingExposure = 1.08
+    renderer.toneMappingExposure = 1.025
     const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
     for (const texture of [grass, grassNormal, grassRough, pitch, pitchNormal, pitchRough]) {
       texture.anisotropy = anisotropy
@@ -67,39 +76,31 @@ export default function Stadium({animatedWicket=false,menu=false}:{animatedWicke
       renderer.toneMappingExposure = exposure
     }
   }, [renderer, grass, grassNormal, grassRough, pitch, pitchNormal, pitchRough])
-  const wear = useMemo(() => Array.from({ length: 30 }, (_, i) => ({
-    x: Math.sin(i * 7.7) * 1.15, z: -19 + (i * .673) % 20, length: .07 + (i % 4) * .045,
-  })), [])
   return <>
     <color attach="background" args={['#b9d2df']} />
-    <mesh><sphereGeometry args={[170,24,12]} /><shaderMaterial side={1} depthWrite={false}
+    <mesh><sphereGeometry args={[170,24,12]} /><shaderMaterial uniforms={skyMaps} side={1} depthWrite={false}
       vertexShader={'varying vec3 p; void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}' }
       fragmentShader={`varying vec3 p;
-        float hashSky(vec2 v){return fract(sin(dot(v,vec2(127.1,311.7)))*43758.5453);}
-        float skyNoise(vec2 v){
-          vec2 f=fract(v),i=floor(v); f=f*f*(3.-2.*f);
-          return mix(mix(hashSky(i),hashSky(i+vec2(1.,0.)),f.x),
-            mix(hashSky(i+vec2(0.,1.)),hashSky(i+1.),f.x),f.y);
-        }
+        uniform sampler2D clouds;
         void main(){
           vec3 d=normalize(p);
-          vec3 sky=mix(vec3(.64,.76,.81),vec3(.16,.40,.69),smoothstep(-.04,.75,d.y));
+          vec3 sky=mix(vec3(.64,.76,.81),vec3(.092,.32,.65),smoothstep(-.04,.75,d.y));
           vec2 v=d.xz/max(.16,d.y+.19);
-          float cloud=smoothstep(.58,.83,.73*skyNoise(v*2.6)+.27*skyNoise(v*6.7));
+          vec4 cloud=texture2D(clouds,v*.29+.36);
           float sun=max(0.,dot(d,normalize(vec3(-32.,47.,12.))));
           float scatter=sun*sun*sun*sun;
-          sky+=vec3(.19,.125,.06)*scatter;
-          gl_FragColor=vec4(mix(sky,vec3(.88,.91,.92),cloud*.32*smoothstep(.02,.17,d.y)),1.);
+          sky+=vec3(.16,.12,.065)*scatter+vec3(.7,.58,.4)*pow(sun,72.);
+          gl_FragColor=vec4(mix(sky,cloud.rgb,cloud.a*.78*smoothstep(.02,.17,d.y)),1.);
           #include <colorspace_fragment>
         }`}/></mesh>
-    <fog attach="fog" args={['#bacbd2', menu?41:69, menu?125:165]} />
-    <hemisphereLight args={['#e4efff', '#7c826d', .80]} />
-    <directionalLight position={[-32, 47, 12]} intensity={2.48} color="#fff0dc" castShadow
-      shadow-mapSize={[2048, 2048]} shadow-camera-left={-57} shadow-camera-right={57}
+    <fog attach="fog" args={['#bacbd2', menu?53:155, menu?155:390]} />
+    <hemisphereLight args={['#e4efff', '#858777', .94]} />
+    <directionalLight key={resolution} position={[-35, 49, 13]} intensity={2.65} color="#fff0dc" castShadow
+      shadow-mapSize={[resolution, resolution]} shadow-camera-left={-57} shadow-camera-right={57}
       shadow-camera-top={49} shadow-camera-bottom={-52} shadow-camera-far={150}
-      shadow-radius={1.6} shadow-normalBias={.016} shadow-bias={-.00009} />
+      shadow-radius={1.85} shadow-normalBias={.016} shadow-bias={-.00009} />
     {/* Fixed, depth-tested shafts at the woodland and stand edges. */}
-    {[[-40,7,14],[-43,8,6],[-45,9,-2]].map(([x,y,z])=>
+    {[[-59,7,14],[-61,8,6],[-63,9,-2]].map(([x,y,z])=>
       <mesh key={x} position={[x,y,z]} rotation={[-.23,0,.60]}>
         <planeGeometry args={[5,15]} />
         <shaderMaterial vertexShader={shaftVertex} fragmentShader={shaftFragment} side={2}
@@ -107,32 +108,59 @@ export default function Stadium({animatedWicket=false,menu=false}:{animatedWicke
       </mesh>
     )}
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, STADIUM_TERRAIN_Y, STADIUM_TERRAIN_CENTER_Z]} receiveShadow>
-      <primitive object={surroundings} attach="geometry" /><meshStandardMaterial map={grass} color="#3d6130" roughness={1} />
+      <primitive object={surroundings} attach="geometry" /><meshStandardMaterial map={finish("perimeter")} roughness={1} />
     </mesh>
+    {quality!=='Low' && !menu && <MicroTurf high={quality==='High'}/>}
     <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, T.groundY - .003, -9]} scale={[1, 1.2, 1]}>
       <circleGeometry args={[MATCH.BOUNDARY_RADIUS, 96]} />
-      <meshStandardMaterial map={grass} normalMap={grassNormal} normalScale={[.28,.28]} roughnessMap={grassRough} roughness={1} onBeforeCompile={shader => {
-        shader.vertexShader = 'varying float mowingX;\n' + shader.vertexShader.replace('#include <begin_vertex>',
-          '#include <begin_vertex>\nmowingX = position.x;')
-        shader.fragmentShader = 'varying float mowingX;\n' + shader.fragmentShader.replace('#include <map_fragment>',
-          '#include <map_fragment>\nfloat stripe = smoothstep(.45,.55,fract(mowingX/6.4));\ndiffuseColor.rgb *= mix(vec3(.106,.266,.055),vec3(.132,.307,.068),stripe);')
+      <meshStandardMaterial map={grass} normalMap={grassNormal} normalScale={[.48,.48]} roughnessMap={grassRough} roughness={1} onBeforeCompile={shader => {
+        shader.uniforms.fieldMask={value:finish('grass')}
+        shader.vertexShader = 'varying vec2 fieldUV; varying float mowingX;\n' + shader.vertexShader.replace('#include <begin_vertex>',
+          '#include <begin_vertex>\nfieldUV=uv; mowingX = position.x+.07*sin(position.y*.48)+.035*sin(position.x+position.y*.87);')
+        shader.fragmentShader = 'uniform sampler2D fieldMask; varying vec2 fieldUV; varying float mowingX;\n' + shader.fragmentShader.replace('#include <map_fragment>',
+          `#include <map_fragment>
+          vec3 wear=texture2D(fieldMask,fieldUV).rgb;
+          float stripe=smoothstep(-.46,.46,sin(mowingX*.98175));
+          vec3 eye=normalize(cameraPosition-vec3(mowingX,0.,(0.5-fieldUV.y)*85.92-9.));
+          // Opposite nap directions catch the low-angle light differently.
+          float nap=(stripe-.5)*(.085+.115*eye.z+.035*eye.x);
+          float fibre=diffuseColor.g;
+          vec2 edge=abs((fieldUV-.5)*vec2(71.6,85.92)-vec2(0.,.2))-vec2(1.525,11.5);
+          float border=max(edge.x,edge.y);
+          float scuff=1.-smoothstep(.008,.155,border+.018*sin(fieldUV.y*391.)+.015*sin(fieldUV.y*133.)+.13*(fibre-.56));
+          vec3 turf=diffuseColor.rgb*vec3(.149,.316,.091)*(1.+nap);
+          float dry=smoothstep(.022,.24,wear.r-wear.b);
+          diffuseColor.rgb=mix(turf*wear.g,vec3(.23,.17,.069),dry*.59);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.36,.255,.112)*(.72+fibre*.5),scuff*.84);
+          diffuseColor.rgb*=.94+.08*fibre;`)
+        shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+          normal=normalize(mix(nonPerturbedNormal,normal,1.+.24*(1.-abs(eye.y)))+mat3(viewMatrix)*vec3(0.,0.,(stripe-.5)*.105));`)
       }} />
     </mesh>
     <mesh position={[0, T.groundY - .018, -9.2]} receiveShadow>
       <boxGeometry args={[3.05, .036, 23]} /><meshStandardMaterial map={pitch} normalMap={pitchNormal} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-2}
-        normalScale={[.54,.54]} roughnessMap={pitchRough} roughness={1} />
+        normalScale={[.54,.54]} roughnessMap={pitchRough} roughness={1}
+        onBeforeCompile={shader=>{
+          shader.uniforms.fibres={value:grass}
+          shader.vertexShader='varying float pitchSide;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\npitchSide=1.-abs(normal.y);')
+          shader.fragmentShader='varying float pitchSide;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight=mix(outgoingLight,vec3(.24,.186,.077),pitchSide);\n#include <opaque_fragment>')
+          shader.fragmentShader='uniform sampler2D fibres;\n'+shader.fragmentShader.replace('#include <map_fragment>',
+            `#include <map_fragment>
+            vec2 metre=(vMapUv-.5)*vec2(3.05,23.);
+            vec2 margin=vec2(1.525,11.5)-abs(metre);
+            float dist=min(margin.x,margin.y);
+            float fibre=texture2D(fibres,metre*.70).g;
+            float fringe=1.-smoothstep(.0,.106,dist+.012*sin(metre.y*25.)+.008*sin(metre.y*9.)+.08*(fibre-.5));
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.26,.225,.083)*(.72+.46*fibre),fringe*.78);`)
+        }} />
     </mesh>
-    <mesh receiveShadow position={[0, T.groundY + .001, -9.2]} rotation={[-Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[1.25, 20]} /><meshStandardMaterial color="#baa980" transparent opacity={.45} depthWrite={false} />
-    </mesh>
-    {wear.map((mark, i) => <mesh key={i} position={[mark.x, T.groundY + .002, mark.z]} rotation={[-Math.PI / 2, 0, i * 1.4]}>
-      <planeGeometry args={[.025, mark.length]} /><meshBasicMaterial color="#857858" transparent opacity={.38} depthWrite={false} />
-    </mesh>)}
+
     {[-.35, .87, -17.28, -18.5].map(z => <mesh key={z} position={[0, T.groundY + .003, z]} rotation={[-Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[3.5, .055]} /><meshStandardMaterial color="#e5ddc5" polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-4} />
+      <planeGeometry args={[3.5, .055]} /><meshStandardMaterial map={finish("paint")} color="#f4efdf" polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-4} />
     </mesh>)}
     {[-1.32, 1.32].flatMap(x => [-.1, -18.4].map(z => <mesh key={`${x}:${z}`} position={[x, T.groundY + .004, z]} rotation={[-Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[.05, 2.5]} /><meshStandardMaterial color="#e5ddc5" polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-4} />
+      <planeGeometry args={[.05, 2.5]} /><meshStandardMaterial map={finish("paint")} color="#f4efdf" polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-4} />
     </mesh>))}
     {!menu&&<>{!animatedWicket&&<Wicket z={.87}/>}<Wicket z={-18.5} /></>}
     <mesh position={[0, .05, -9]} rotation={[-Math.PI / 2, 0, 0]} scale={[1, 1.2, 1]}>

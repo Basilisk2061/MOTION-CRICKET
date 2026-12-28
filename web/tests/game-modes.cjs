@@ -44,8 +44,12 @@ const { generateDelivery } = load('bowlingVariation'), { bowlerPose, releaseTime
 const { GAMEPLAY: T } = load('gameplayTuning'), release = bowlerPose(releaseTime(.4), .4).hand
 function plan(type, variation, draw = .5) { return generateDelivery(type, () => draw, false, release, undefined, 0, variation) }
 assert.equal(plan('FAST','FULL',0).speed, 13); assert.equal(plan('SPIN','FLIGHTED',0).speed, 8.5)
-assert.equal(plan('FAST','GOOD_LENGTH',1).speed, 21); assert.equal(plan('SPIN','STRAIGHTER',1).speed, 14)
+assert.equal(plan('FAST','GOOD_LENGTH',1).speed, 24); assert.equal(plan('SPIN','STRAIGHTER',1).speed, 16)
 assert(plan('FAST','GOOD_LENGTH').speed > plan('SPIN','OFF_SPIN').speed)
+for (const [draw, turn] of [[0,.45],[1,4.2]]) {
+  assert(Math.abs(plan('SPIN','OFF_SPIN',draw).spinImpulse - turn) < 1e-9)
+  assert(Math.abs(plan('SPIN','LEG_SPIN',draw).spinImpulse + turn) < 1e-9)
+}
 const off = plan('SPIN','OFF_SPIN'), flighted = plan('SPIN','FLIGHTED')
 assert(off.velocity.y <= .3); assert(flighted.velocity.y > off.velocity.y)
 assert(flighted.velocity.y ** 2 / (2 * flighted.flightGravity) > off.velocity.y ** 2 / (2 * off.flightGravity))
@@ -61,7 +65,7 @@ for (const variation of ['OFF_SPIN','LEG_SPIN','TOP_SPIN','STRAIGHTER','FLIGHTED
       g.step(1/240,pose,pose,false); assert(g.position.toArray().every(Number.isFinite))
     }
     assert(g.bounced); assert(g.position.y > .08 && g.position.y < 1.6, variation + ' stays hittable')
-    if (variation === 'OFF_SPIN' || variation === 'LEG_SPIN') assert(Math.abs(p.spinImpulse) >= 1.45 && Math.abs(p.spinImpulse) <= 1.85)
+    if (variation === 'OFF_SPIN' || variation === 'LEG_SPIN') assert(Math.abs(p.spinImpulse) >= .45 && Math.abs(p.spinImpulse) <= 4.2)
     if (variation === 'TOP_SPIN') assert.equal(p.forwardImpulse,.72)
   }
 }
@@ -69,5 +73,26 @@ const app = fs.readFileSync(path.join(__dirname,'../src/App.tsx'),'utf8')
 assert(app.includes('modes.status === \'PLAYING\''))
 assert(app.includes('modes={modes}'))
 const view = fs.readFileSync(path.join(__dirname,'../src/ModeOverlay.tsx'),'utf8')
-for (const text of ['FREE PLAY','TARGET CHASE','START INNINGS','CHANGE MODE','INNINGS OVER','TARGET CHASED','TARGET MISSED']) assert(view.includes(text))
+const overlayModule = { exports: {} }
+const overlayScript = ts.transpileModule(view, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText
+new Function('require', 'module', 'exports', overlayScript)(id => id.endsWith('.css') ? {} : id === './gameMode' ? load('gameMode') : require(id), overlayModule, overlayModule.exports)
+const { createElement } = require('react'), { renderToStaticMarkup } = require('react-dom/server')
+function overlay() {
+  return renderToStaticMarkup(createElement(overlayModule.exports.default, { modes }))
+}
+assert.match(overlay(), /FREE PLAY.*TARGET CHASE/s)
+modes.choose('FREE_PLAY')
+assert.equal(overlay(), '')
+assert(modes.consume(result('FOUR'), true)); assert(modes.consume(result('CAUGHT'), false))
+assert.match(overlay(), /Innings over.*>4<.*>1<.*Play again.*Change mode/s)
+assert.match(overlay(), />CAUGHT<.*Balls faced.*>2<.*Strike rate.*>200\.0<.*Fastest shot.*>94 km\/h</s)
+modes.choose('TARGET_CHASE')
+assert.match(overlay(), /Target Chase.*>38<.*Start innings.*Change mode/s)
+modes.begin()
+for (let ball = 0; ball < 18; ball++) modes.consume(result('DOT'), true)
+assert.match(overlay(), /Target missed.*>0\/0<.*38 more runs needed.*Try again/s)
+assert.doesNotMatch(overlay(), /innings-dismissal/)
+modes.choose('TARGET_CHASE'); modes.begin()
+for (let ball = 0; ball < 7; ball++) modes.consume(result('SIX'), true)
+assert.match(overlay(), /Target chased.*>42\/0<.*11 balls remaining.*Play again/s)
 console.log('PASS: unlimited 52-over Free Play, one-wicket finish, chase win/loss, legal-ball counts, replay/menu guards; unchanged minimums, higher speed tails, lower spin flight, loopier flighted, real bounce/hittable trajectories')

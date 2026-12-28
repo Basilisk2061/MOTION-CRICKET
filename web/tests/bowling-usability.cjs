@@ -26,7 +26,7 @@ for(const swing of ['NONE','IN','OUT'])for(const pitch of [-.6,-.3,0,.3,.6])for(
  assert(g.bounced);maxError=Math.max(maxError,guide.center.distanceTo(g.bouncePosition))
  assert(guide.center.distanceTo(g.bouncePosition)<1e-7,'preview includes actual swing/trajectory')
  const intensity=1-Math.exp(-(4-.25)/5)
- assert.equal(p.speed,11+12*intensity);assert.equal(p.swingMagnitude,swing==='NONE'?0:Math.min(T.MAX_USER_SWING,T.BASE_SELECTED_SWING+T.MOTION_SWING_CONTRIBUTION*intensity))
+ assert.equal(p.speed,((swing==='NONE'?120:115)+30*intensity)/3.6);assert.equal(p.swingMagnitude,swing==='NONE'?0:Math.min(T.MAX_USER_SWING,T.BASE_SELECTED_SWING+T.MOTION_SWING_CONTRIBUTION*intensity))
 }
 const c=new BowlingController();c.calibrate(new Quaternion())
 for(let t=100;t<=200;t+=10)c.sample(new Quaternion().setFromEuler(new Euler(.2,.3,0)),new Vector3(4,0,0),t)

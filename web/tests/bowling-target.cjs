@@ -34,21 +34,21 @@ for(const target of cases)for(const intent of ['NONE','IN','OUT'])for(const angl
  assert(error<1e-7,'compensated swing reaches actual requested bounce');maxBounceError=Math.max(maxBounceError,error)
  const dx=(g.bouncePosition.x-guide.center.x)/guide.radiusX,dz=(g.bouncePosition.z-guide.center.z)/guide.radiusZ
  assert(dx*dx+dz*dz<=1+1e-9)
- assert.equal(p.swingMagnitude,intent==='NONE'?0:Math.min(4,1.6+2.4*p.intensity));assert.equal(p.speed,11+12*p.intensity)
+ assert.equal(p.swingMagnitude,intent==='NONE'?0:Math.min(4,1.6+2.4*p.intensity));assert.equal(p.speed,((intent==='NONE'?120:115)+30*p.intensity)/3.6)
  const vx=g.velocity.x;g.step(.01);assert(Math.abs(g.velocity.x-vx)<1e-9)
  count++
 }
 const example={x:-.5,z:-6},paths={}
 for(const intent of ['NONE','IN','OUT']){
  const p=bowlingParameters(event(example,0,0,intent)),g=new BowlingPhysics();g.release(p)
- const t=(p.bounceZ+18)/p.speed;let time=0,points=[]
+ const t=(p.bounceZ+18)/g.velocity.z;let time=0,points=[]
  for(const fraction of [.25,.5,.75,1]){const end=t*fraction;while(time<end-1e-12){const dt=Math.min(1/240,end-time);g.step(dt);time+=dt}points.push(g.position.x)}
- paths[intent]=points;assert(Math.abs(points[3]-example.x)<1e-8)
+ paths[intent]=points;if(!g.bounced)g.step(1e-8);assert(g.bounced);assert(Math.abs(points[3]-example.x)<1e-8)
  console.log(`${intent}: flight ${t.toFixed(3)}s; X @25/50/75/bounce ${points.map(n=>n.toFixed(3)).join('/')}`)
  const f=bowlingFeedback(g);assert.equal(f.accuracy,'ON TARGET');assert(f.targetError<1e-8)
 }
 assert(paths.IN[1]<paths.NONE[1]);assert(paths.OUT[1]>paths.NONE[1])
-for(let i=0;i<4;i++)assert(Math.abs(paths.IN[i]+paths.OUT[i]-2*paths.NONE[i])<1e-8,'mirrored swing about straight trajectory')
+for(let i=0;i<4;i++)assert(Math.abs(paths.IN[i]+paths.OUT[i]-2*paths.NONE[i])<.001,'mirrored swing about straight trajectory')
 const c=new BowlingController();assert.deepEqual(c.target,defaultBowlingTarget());c.calibrate(new Quaternion())
 c.sample(new Quaternion(),new Vector3(4,0,0),200)
 let releases=[];const phone=fixture(c,event=>releases.push(event))

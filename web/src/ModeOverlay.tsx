@@ -1,9 +1,18 @@
-import type { GameMode, GameModes } from './gameMode'
+import { useEffect, useRef } from 'react'
+import { CHASE_OVERS, type GameMode, type GameModes } from './gameMode'
+import './inningsPresentation.css'
 export default function ModeOverlay({ modes, onChoose, onBegin, onAgain, onMenu, phoneConnected = false }: {
   modes: GameModes; onChoose: (mode: GameMode) => void; onBegin: () => void; onAgain: () => void; onMenu: () => void
   phoneConnected?: boolean
 }) {
   const status = modes.status, score = modes.score
+  const dialog = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!dialog.current) return
+    const previous = document.activeElement as HTMLElement | null
+    dialog.current.focus()
+    return () => { if (previous?.isConnected) previous.focus() }
+  }, [status])
   if (status === 'PLAYING') return null
   if (status === 'MENU') return <section className="main-menu" aria-label="Choose game mode">
     <div className="menu-composition">
@@ -27,20 +36,43 @@ export default function ModeOverlay({ modes, onChoose, onBegin, onAgain, onMenu,
         {phoneConnected ? 'PHONE CONNECTED' : 'CONNECT PHONE TO PLAY'}</p>
     </div>
   </section>
-  return <div className="out-overlay mode-overlay" role="dialog" aria-label="Innings">
-    {status === 'INTRO' ? <div>
-      <p className="eyebrow">Target Chase</p><h1>TARGET</h1><strong>{modes.target}</strong><p>3 OVERS</p>
-      <button onClick={onBegin}>START INNINGS</button><button className="mode-secondary" onClick={onMenu}>CHANGE MODE</button>
-    </div> : <div>
-      <h1>{modes.mode === 'FREE_PLAY' ? 'INNINGS OVER' : status === 'WON' ? 'TARGET CHASED' : 'TARGET MISSED'}</h1>
-      <strong>{modes.mode === 'FREE_PLAY' ? score.total : `${score.total}/${score.wickets}`}</strong>
-      <p>{modes.mode === 'FREE_PLAY' ? 'RUNS · ' : ''}{score.overNotation} OVERS</p>
-      {modes.mode === 'TARGET_CHASE' && <><p>TARGET {modes.target}</p><p>{status === 'WON'
-        ? `WON WITH ${modes.ballsRemaining} BALLS REMAINING` : `NEEDED ${modes.runsNeeded} MORE`}</p></>}
-      <dl className="match-stats"><dt>Fours</dt><dd>{score.boundaries4}</dd><dt>Sixes</dt><dd>{score.boundaries6}</dd>
-        <dt>Best shot</dt><dd>{score.bestShotSpeed.toFixed(1)} units/s</dd><dt>Best over</dt><dd>{score.bestOverRuns} runs</dd></dl>
-      <button onClick={onAgain}>{status === 'LOST' ? 'TRY AGAIN' : 'PLAY AGAIN'}</button>
-      <button className="mode-secondary" onClick={onMenu}>CHANGE MODE</button>
-    </div>}
+  const intro = status === 'INTRO'
+  const chase = modes.mode === 'TARGET_CHASE'
+  const title = intro ? 'Target' : !chase ? 'Innings over' : status === 'WON' ? 'Target chased' : 'Target missed'
+  return <div className={intro ? "innings-overlay" : "innings-overlay innings-overlay-results"}>
+    <div className="innings-panel" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true"
+      aria-labelledby="innings-title" aria-describedby="innings-context"
+      onKeyDown={event => {
+        if (event.key !== 'Tab') return
+        const buttons = event.currentTarget.querySelectorAll('button')
+        const first = buttons[0], last = buttons[buttons.length - 1]
+        if (event.shiftKey && (event.target === first || event.target === event.currentTarget)) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && event.target === last) {
+          event.preventDefault()
+          first.focus()
+        }
+      }}>
+      <p className="innings-mode">{chase ? 'Target Chase' : 'Free Play'}</p>
+      <h1 id="innings-title">{title}</h1>
+      <strong className="innings-score">{intro ? modes.target : chase ? `${score.total}/${score.wickets}` : score.total}</strong>
+      <p className="innings-context" id="innings-context">{intro ? `Runs to win in ${CHASE_OVERS} overs` : <>{chase ? '' : 'Runs · '}{score.overNotation} overs{chase && ` · Target ${modes.target}`}</>}</p>
+      {!intro && chase && <p className="innings-context">{status === 'WON'
+        ? `${modes.ballsRemaining} balls remaining` : `${modes.runsNeeded} more runs needed`}</p>}
+      {!intro && score.out && <p className="innings-dismissal">{score.out}</p>}
+      {!intro && <dl className="innings-stats">
+        <div><dt>Fours</dt><dd>{score.boundaries4}</dd></div>
+        <div><dt>Sixes</dt><dd>{score.boundaries6}</dd></div>
+        <div><dt>Best over</dt><dd>{score.bestOverRuns} runs</dd></div>
+        <div><dt>Balls faced</dt><dd>{score.totalLegalBalls}</dd></div>
+        {score.totalLegalBalls > 0 && <div><dt>Strike rate</dt><dd>{(100 * score.total / score.totalLegalBalls).toFixed(1)}</dd></div>}
+        {score.bestShotSpeed > 0 && <div><dt>Fastest shot</dt><dd>{(score.bestShotSpeed * 3.6).toFixed(0)} km/h</dd></div>}
+      </dl>}
+      <div className="innings-actions">
+        <button onClick={intro ? onBegin : onAgain}>{intro ? 'Start innings' : status === 'LOST' ? 'Try again' : 'Play again'}</button>
+        <button onClick={onMenu}>Change mode</button>
+      </div>
+    </div>
   </div>
 }

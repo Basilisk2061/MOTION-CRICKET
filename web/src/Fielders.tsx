@@ -10,10 +10,11 @@ type Presentation = {
   batsman: Vector3
   ball: Vector3
   returnTarget: Vector3
+  wicketCatch: () => boolean
   celebrationTime: (id: number) => number | null
 }
 
-function SingleFielder({ fielder, onSocket, paused, batsman, ball, returnTarget, celebrationTime }: { fielder: Fielder } & Presentation) {
+function SingleFielder({ fielder, onSocket, paused, batsman, ball, returnTarget, celebrationTime, wicketCatch }: { fielder: Fielder } & Presentation) {
   const previous = useMemo(() => fielder.position.clone(), [fielder])
   const yaw = useRef<number | null>(null)
   const collectionYaw = useRef(0)
@@ -32,7 +33,7 @@ function SingleFielder({ fielder, onSocket, paused, batsman, ball, returnTarget,
     const throwYaw = playerYaw(returnTarget.x - x, returnTarget.z - z, current)
     const throwRootYaw = throwYaw - FIELDER_THROW_RELEASE_YAW
     const holdTime = fielder.captureAirborne ? FIELDING.CATCH_HOLD_TIME : FIELDING.COLLECTION_TIME + FIELDING.PICKUP_HOLD_TIME
-    const preparing = fielder.state === 'COLLECTING' && age.current >= (fielder.captureAirborne ? .22 : FIELDING.COLLECTION_TIME)
+    const preparing = !wicketCatch() && fielder.state === 'COLLECTING' && age.current >= (fielder.captureAirborne ? .22 : FIELDING.COLLECTION_TIME)
     let target = readyYaw
     switch (fielder.state) {
       case 'REACTING': target = playerYaw(ball.x - x, ball.z - z, current); break
@@ -59,7 +60,8 @@ function SingleFielder({ fielder, onSocket, paused, batsman, ball, returnTarget,
         const progress = Math.max(0, Math.min(1, (elapsed - (holdTime - .32)) / .32))
         return { clip: 'ball_throw', once: true, grip: 'right', time: releaseTime * progress }
       }
-      if (caught) return { clip: 'ball_catch_refined', once: true, grip: 'cup', time: .73 }
+      if (caught) return { clip: 'ball_catch_refined', once: true, grip: 'cup',
+        time: wicketCatch() ? Math.min(.73,.50+elapsed) : .73 }
       return { clip: 'ball_pickup_running', once: true, grip: 'right',
         time: 19 / 30 + elapsed / FIELDING.COLLECTION_TIME * .5 }
     }

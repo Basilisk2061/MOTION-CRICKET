@@ -11,7 +11,6 @@ export function swingWorldSign(intent: SwingIntent) {
 export const LAB_TUNING = {
   RELEASE_WINDOW_MS:100, RELEASE_CACHE_MS:120, RELEASE_SAMPLE_COUNT:16, RELEASE_COOLDOWN_MS:300,
   MOTION_TRIM_SHARE:.20, MOTION_MAX_RAD_S:40, MOTION_DEADZONE:.25, PACE_RESPONSE_RAD_S:5,
-  PACE_MIN:11, PACE_MAX:23,
   // Screen-facing user control only; cricket IN/OUT semantics remain separate.
   LATERAL_CONTROL_SIGN:-1,
   LINE_DEADZONE:.14, LINE_MAX_ANGLE:.7, LINE_MAX_OFFSET:1,

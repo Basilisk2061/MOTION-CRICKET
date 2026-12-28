@@ -21,19 +21,36 @@ export class BowlingPhysics {
  releaseSpeed=0
  private swingVelocity=0
  private rebound=0
+ private flightGravity=GRAVITY
  private age=0
  private pause=0
  get ready(){return this.state==='READY'}
  get wicketHolding(){return !!this.wicketImpact&&this.state==='DONE'&&this.pause<WICKET_PRESENTATION_HOLD_MS/1000}
  release(p:LabParameters){
   if(!this.ready)return false
-  const t1=(p.bounceZ+18)/p.speed
   this.position.set(0,2,-18)
   this.wicketImpact=null
-  // Target is the BOUNCE point. Compensate deterministic pre-bounce swing;
-  // the ball still curves, but arrives at the requested region.
-  this.velocity.set((p.line-.5*p.swingAcceleration*t1*t1)/t1,(FLOOR-2+.5*GRAVITY*t1*t1)/t1,p.speed)
-  this.rebound=deliveryRebound(this.velocity.y-GRAVITY*t1,p.speed,p.bounceZ)
+  // Resolve the forward component so the requested pace is the actual
+  // launch magnitude even when length and swing require angled velocity.
+  const run=p.bounceZ+18
+  let low=p.speed*.8,high=p.speed
+  const launch=(forward:number)=>{
+   const time=run/forward
+   const ballisticY=(FLOOR-2+.5*GRAVITY*time*time)/time
+   const y=p.style==='SPIN'?Math.min(ballisticY,.65):ballisticY
+   return {time,y,x:(p.line-.5*p.swingAcceleration*time*time)/time}
+  }
+  for(let i=0;i<24;i++){
+   const forward=(low+high)/2
+   const {x,y}=launch(forward)
+   if(Math.hypot(x,y,forward)>p.speed)high=forward
+   else low=forward
+  }
+  const forward=(low+high)/2
+  const {time:t1,x,y}=launch(forward)
+  this.flightGravity=p.style==='SPIN'?2*(2-FLOOR+y*t1)/(t1*t1):GRAVITY
+  this.velocity.set(x,y,forward)
+  this.rebound=deliveryRebound(this.velocity.y-this.flightGravity*t1,p.speed,p.bounceZ,false,p.style==='SPIN'?p.spinDelivery:undefined,p.spin)
   this.releaseSpeed=this.velocity.length()
   this.wicketPlanePosition=null;this.swingDisplacement=0;this.preBounceSwingDisplacement=0
   this.wicketSwingDisplacement=null;this.swingVelocity=0
@@ -52,8 +69,8 @@ export class BowlingPhysics {
    let remaining=h
    const old=this.position.clone()
    const oldSwing=this.swingDisplacement
-   if(!this.bounced && this.position.y+this.velocity.y*h-.5*GRAVITY*h*h<=FLOOR){
-    const impact=Math.max(0,Math.min(h,(this.velocity.y+Math.sqrt(this.velocity.y*this.velocity.y+2*GRAVITY*(this.position.y-FLOOR)))/GRAVITY))
+   if(!this.bounced && this.position.y+this.velocity.y*h-.5*this.flightGravity*h*h<=FLOOR){
+    const impact=Math.max(0,Math.min(h,(this.velocity.y+Math.sqrt(this.velocity.y*this.velocity.y+2*this.flightGravity*(this.position.y-FLOOR)))/this.flightGravity))
     this.advance(impact);this.position.y=FLOOR;this.bouncePosition.copy(this.position)
     this.preBounceSwingDisplacement=this.swingDisplacement
     this.bounced=true;this.velocity.y=this.rebound;this.velocity.x+=this.parameters.spin;remaining-=impact
@@ -73,8 +90,9 @@ export class BowlingPhysics {
  }
  private advance(dt:number){
   const acceleration=this.bounced?0:this.parameters?.swingAcceleration??0
+  const gravity=this.bounced?GRAVITY:this.flightGravity
   this.position.addScaledVector(this.velocity,dt);this.position.x+=.5*acceleration*dt*dt
-  this.velocity.x+=acceleration*dt;this.position.y-=.5*GRAVITY*dt*dt;this.velocity.y-=GRAVITY*dt
+  this.velocity.x+=acceleration*dt;this.position.y-=.5*gravity*dt*dt;this.velocity.y-=gravity*dt
   // Track the contribution of the applied force, not a second simulated ball.
   this.swingDisplacement+=this.swingVelocity*dt+.5*acceleration*dt*dt
   this.swingVelocity+=acceleration*dt

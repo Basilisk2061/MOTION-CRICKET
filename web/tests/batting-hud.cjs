@@ -78,13 +78,13 @@ function visit(node){
 function fn(code,args,values){const js=ts.transpileModule('module.exports='+code,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,m={exports:{}};new Function(...args,'module',js)(...values,m);return m.exports}
 const paused={current:true},actualGame=new (load('delivery').Delivery)(),actualModes=new GameModes(new SessionScore());actualModes.choose('FREE_PLAY')
 let requests=0;const request=(...args)=>{requests++;return load('requestBowl').requestBowl(...args)}
-const keyHandler=fn(keyCode,['suspendRef','requestBowl','game','session','modes','replay'],[paused,request,actualGame,actualModes.score,actualModes,{inputBlocked:false}])
+const introGate={current:false};const keyHandler=fn(keyCode,['suspendRef','introGate','requestBowl','game','session','modes','replay'],[paused,introGate,request,actualGame,actualModes.score,actualModes,{inputBlocked:false}])
 keyHandler({code:'Space',repeat:false,preventDefault(){}});assert.equal(requests,0);assert.equal(actualGame.state,'READY')
 const pausedFrame=fn(frameCode,['suspendRef','feed'],[paused,{phoneApplication:{current:null}}]);assert.doesNotThrow(()=>pausedFrame(null,10),'paused frame exits before any controller, physics, scoring, timer or wicket work')
 let interval;const feed={bowlRequests:{current:3},publishBowlReady:ready=>assert.equal(ready,false)}
 const pauseEffect=fn(pauseCode,['suspended','modes','feed','setInterval','clearInterval','performance'],[true,actualModes,feed,f=>{interval=f;return 1},()=>{},{now:()=>0}])
 const cleanup=pauseEffect();assert.equal(feed.bowlRequests.current,0);feed.bowlRequests.current=1;interval();assert.equal(feed.bowlRequests.current,0,'phone gesture requests are discarded, not queued');cleanup()
-paused.current=false;keyHandler({code:'Space',repeat:false,preventDefault(){}});assert.equal(requests,1,'normal Space behavior resumes')
+paused.current=false;introGate.current=true;keyHandler({code:'Space',repeat:false,preventDefault(){}});assert.equal(requests,0,'intro rejects bowling requests');introGate.current=false;keyHandler({code:'Space',repeat:false,preventDefault(){}});assert.equal(requests,1,'normal Space behavior resumes')
 assert.equal(help.battingFeedback({quality:'SWEET',match:{result:null,exitSpeed:18}}).detail,'Exit speed 18.0 game units/s')
 assert.equal(help.battingFeedback({quality:'GOOD',match:{result:'FOUR',exitSpeed:25}}).title,'FOUR');assert.equal(help.battingFeedback({quality:null,match:{result:'BOWLED',exitSpeed:0}}).title,'BOWLED')
 assert(!help.battingFeedback({quality:'EDGE',match:{result:null,exitSpeed:NaN}}).detail)

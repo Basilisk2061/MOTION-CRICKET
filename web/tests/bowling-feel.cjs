@@ -43,10 +43,11 @@ const camera=new PerspectiveCamera(52,16/9,.03,100);camera.position.set(0,2.1,-1
 const traces={}
 for(const intent of ['NONE','IN','OUT']){
  const p=bowlingParameters(event(0,0,4,intent)),g=new BowlingPhysics();g.release(p)
- const duration=(p.bounceZ+18)/p.speed,displacements=[],points=[];let elapsed=0
+ const duration=(p.bounceZ+18)/g.velocity.z,displacements=[],points=[];let elapsed=0
  for(const fraction of [.25,.5,.75,1]){
   const target=duration*fraction
   while(elapsed<target-1e-12){const dt=Math.min(1/240,target-elapsed);g.step(dt);elapsed+=dt}
+  if(fraction===1&&!g.bounced)g.step(1e-8)
   displacements.push(fraction===1?g.preBounceSwingDisplacement:g.swingDisplacement);points.push(g.position.clone())
  }
  traces[intent]={displacements,points}
@@ -54,7 +55,7 @@ for(const intent of ['NONE','IN','OUT']){
  console.log(`${intent}: release ${g.releaseSpeed.toFixed(3)} units/s; flight ${duration.toFixed(3)} s; magnitude ${p.swingMagnitude.toFixed(3)}; acceleration ${p.swingAcceleration.toFixed(3)}; swing @25/50/75/bounce ${displacements.map(n=>n.toFixed(3)).join('/')}`)
 }
 assert(traces.NONE.displacements.every(n=>Math.abs(n)<1e-9))
-for(let i=0;i<4;i++){assert(traces.IN.displacements[i]>0);assert(Math.abs(traces.IN.displacements[i]+traces.OUT.displacements[i])<1e-8)}
+for(let i=0;i<4;i++){assert(traces.IN.displacements[i]>0);assert(Math.abs(traces.IN.displacements[i]+traces.OUT.displacements[i])<.001)}
 assert(Math.abs(traces.IN.displacements[0]/traces.IN.displacements[3]-.0625)<1e-7,'quadratic progressive curve, not a jump')
 const pixels=Math.abs(traces.IN.points[1].clone().project(camera).x-traces.NONE.points[1].clone().project(camera).x)*960
 assert(pixels>15,'compensated curve stays visibly separate mid-flight before returning to its target')

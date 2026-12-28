@@ -1,3 +1,6 @@
+import { CameraJoystick, CompanionHeader } from './CompanionControls'
+import { allowedRemoteAction, type RemoteAction, type RemoteStatus } from './remoteControls'
+import './companion.css'
 import { useEffect, useRef, useState } from 'react'
 import { Quaternion, Vector3 } from 'three'
 import { deviceQuaternion, gyroToBat, quaternionVelocity, relativeBat, socketURL, PHONE_TO_BAT, type PhoneMessage } from './phone'
@@ -20,6 +23,15 @@ export default function PhoneController() {
   const [, refresh] = useState(0)
   const socket = useRef<WebSocket | null>(null)
   const connected = useRef(false)
+  const remote=useRef<{status:RemoteStatus;at:number}|null>(null)
+  const sequence=useRef(0)
+  const sendRemote=(action:RemoteAction,x?:number,y?:number)=>{
+    const current=remote.current,ws=socket.current
+    if(!current||performance.now()-current.at>700||!allowedRemoteAction(current.status.mode,action)||
+      ws?.readyState!==WebSocket.OPEN||ws.bufferedAmount>=1024||document.hidden)return
+    ws.send(JSON.stringify({type:'remote-command',token:current.status.token,
+      sequence:++sequence.current,issued:current.status.issued,action,x,y}))
+  }
   const gameReady = useRef({ ready: false, at: -Infinity })
   const gesture = useRef(new BowlGesture())
   const gestureNeutral = useRef(new Quaternion())
@@ -67,6 +79,7 @@ export default function PhoneController() {
             epoch = m.epoch; motionSequence = 0; producerMotion = null; sent = -1
             return
           }
+          if(m.type==='remote-status' && typeof m.token==='string')remote.current={status:m,at:performance.now()}
           if(m.type==='bowling-lab-state')lab.current={active:m.active===true,ready:m.ready===true,at:performance.now()}
           if (m.type === 'bowl-ready' && typeof m.ready === 'boolean')
             gameReady.current = { ready: m.ready, at: performance.now() }
@@ -79,6 +92,7 @@ export default function PhoneController() {
         owner.stalls = health.recoveries()
         log(`CLOSE code=${event.code} reason=${JSON.stringify(event.reason)} clean=${event.wasClean}`)
         connected.current = false
+        remote.current=null
         lab.current={active:false,ready:false,at:0}
         gameReady.current.ready = false
         if (event.code === 1008) setNotice('Another phone is connected. Close its controller page first.')
@@ -144,7 +158,8 @@ export default function PhoneController() {
       const bowlingRate=d.rate
       const rawGyro=bowlingRate && now-d.motionAt<200 && [bowlingRate.alpha,bowlingRate.beta,bowlingRate.gamma].every(n=>typeof n==='number'&&Number.isFinite(n))
         ? new Vector3(bowlingRate.beta!,bowlingRate.gamma!,bowlingRate.alpha!).multiplyScalar(Math.PI/180):null
-      bowling.current.sample(d.raw,rawGyro,Date.now())
+      bowling.current.sample(d.raw,rawGyro,Date.now(),
+        now-d.motionAt<200 ? d.acceleration?.length() : undefined)
       const next = d.neutral ? relativeBat(d.neutral, d.raw) : new Quaternion()
       const trace=sensorDebug.current
       if(trace){
@@ -207,6 +222,13 @@ export default function PhoneController() {
   const ready = connected.current && fresh && !!d.neutral
   const canBowl = ready && gameReady.current.ready && performance.now() - gameReady.current.at < 1000
   const labActive=lab.current.active && performance.now()-lab.current.at<1500
+  const remoteMode=connected.current && remote.current && performance.now()-remote.current.at<700
+    ?remote.current.status.mode:'UNAVAILABLE'
+  const remoteAction=remoteMode==='WICKET'?['SKIP_INTRO','Skip celebration'] as const:
+    remoteMode==='INTRO'?['SKIP_INTRO','Skip intro'] as const:
+    remoteMode==='REPLAY'?['SKIP_REPLAY','Skip replay'] as const:
+    remoteMode==='PAUSED'?['RESUME','Resume'] as const:
+    remoteMode==='WAITING'?['PAUSE','Pause'] as const:null
   const bowl = () => {
     const ws = socket.current
     if (canBowl && ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 4096) {
@@ -223,22 +245,20 @@ export default function PhoneController() {
       <p>ANGULAR VELOCITY (deg/s, device): {d.rate?[d.rate.beta,d.rate.gamma,d.rate.alpha].map(n=>n?.toFixed(2)??'--').join(' / '):'orientation-derived'}</p>
     </details></>
   return <div className="phone-controller">
-    <div className="phone-heading">
-      <span className="eyebrow">Motion Cricket</span>
-      <p className="phone-connection"><span className={`status-dot ${connected.current ? 'connected' : ''}`} />
-        {connected.current ? 'Connected' : 'Waiting for game'}</p>
-    </div>
+    <CompanionHeader connected={connected.current}/>
     <section className="phone-stage">
       <span className="eyebrow">Bat controller</span>
-      <h1>{ready ? 'Ready' : !enabled ? 'Take control' : !fresh ? 'Waiting for motion' : 'Ready your bat'}</h1>
-      <p>{ready ? 'Phone is controlling bat.' : !enabled ? 'Enable motion to use your phone as the bat handle.'
+      <h1>{ready ? remoteMode==='WICKET'?'Wicket celebration':remoteMode==='INTRO'?'Bowler introduction':remoteMode==='REPLAY'?'Replay':remoteMode==='PAUSED'?'Paused':remoteMode==='ACTIVE'?'Ball in play':'Batting'  : !enabled ? 'Take control' : !fresh ? 'Waiting for motion' : 'Ready your bat'}</h1>
+      <p>{!connected.current ? 'Open the game link or scan its QR code.' : ready ? 'Keep the phone secure in your batting grip.' : !enabled ? 'Enable motion to use your phone as the bat handle.'
         : !fresh ? 'Keep this page visible and check sensor access.' : 'Hold the phone naturally in your batting stance.'}</p>
       {!enabled ? <button className="phone-primary" onClick={enable}>Enable motion</button>
-        : !d.neutral ? <button className="phone-primary" onClick={calibrate} disabled={!fresh}>Calibrate</button>
+        : !d.neutral ? <button className="phone-primary" onClick={calibrate} disabled={!fresh||!['WAITING','SETUP'].includes(remoteMode)}>Calibrate</button>
         : <>
           <button className="phone-primary" onClick={bowl} disabled={!canBowl}>BOWL</button>
-          <button className="phone-secondary" onClick={calibrate} disabled={!fresh}>Recalibrate</button>
+          <button className="phone-secondary" onClick={calibrate} disabled={!fresh||!(canBowl||remoteMode==='SETUP')}>Recalibrate</button>
         </>}
+      {remoteAction&&<button className="phone-secondary" onClick={()=>sendRemote(remoteAction[0])}>{remoteAction[1]}</button>}
+      {remoteMode==='WAITING'&&canBowl&&<CameraJoystick key={remote.current?.status.token} send={(x,y)=>sendRemote('PEEK',x,y)}/>}
       {canBowl && gesture.current.state === 'HOLDING' && <div className="bowl-progress" role="status">Calling bowler…<progress max={1000} value={gesture.current.holdMs} /></div>}
       {!ready && <p className="phone-notice" role="status">{notice}</p>}
     </section>

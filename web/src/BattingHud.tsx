@@ -6,13 +6,16 @@ import GameMenu from './GameMenu'
 import { resultRuns } from "./sessionScore"
 import PhoneSetup from './PhoneSetup'
 import GuidedSetup from './GuidedSetup'
+import PlayGuide from './PlayGuide'
 import './battingHud.css'
 
-export default function BattingHud({modes,game,beginner,onAssist,phoneStatus,calibrated,onDebug,debug,initialOnboarding=false,onStart=()=>{},onExit=()=>{},onSuspend=()=>{},webcamConnected=false,webcamCalibrated=false,onMainMenu}:{
+export default function BattingHud({modes,game,beginner,onAssist,phoneStatus,calibrated,onDebug,debug,initialOnboarding=false,onStart=()=>{},onExit=()=>{},onSuspend=()=>{},webcamConnected=false,webcamCalibrated=false,onMainMenu,remoteMenu,onRemoteHandled,onMenuPaused}:{
+ remoteMenu?:'PAUSE'|'RESUME'|null;onRemoteHandled?:()=>void;onMenuPaused?:(value:boolean)=>void;
  modes:GameModes;game:Delivery;beginner:boolean;onAssist:(value:boolean)=>void;phoneStatus:string;
  calibrated:boolean;onDebug:()=>void;debug:boolean;initialOnboarding?:boolean;onStart?:()=>void;onExit?:()=>void;onSuspend?:(value:boolean)=>void;webcamConnected?:boolean;webcamCalibrated?:boolean;onMainMenu:()=>void
 }){
  const [page,setPage]=useState<number|null>(()=>initialOnboarding?0:null)
+ const [howTo,setHowTo]=useState(false)
  const [explain,setExplain]=useState(false)
  const [setup,setSetup]=useState(false)
  const dialog=useRef<HTMLDivElement>(null)
@@ -62,9 +65,9 @@ export default function BattingHud({modes,game,beginner,onAssist,phoneStatus,cal
  const phoneLabel=phoneStatus==='DISCONNECTED'?'PHONE DISCONNECTED':phoneStatus==='STALE'?'PHONE STALE':calibrated?'PHONE READY':'CALIBRATION NEEDED'
  return <>
   {!initialOnboarding&&<>
-   <GameMenu onSuspend={onSuspend} onMainMenu={onMainMenu} modalOpen={modal||page!==null} utilities={[
+   <GameMenu remoteMenu={remoteMenu} onRemoteHandled={onRemoteHandled} onMenuPaused={onMenuPaused} onSuspend={onSuspend} onMainMenu={onMainMenu} modalOpen={modal||page!==null||howTo} utilities={[
     {label:`Beginner Assist · ${beginner?'ON':'OFF'}`,pressed:beginner,open:()=>setExplain(true)},
-    {label:'How to play',disabled:!betweenBalls,open:()=>setPage(0)},
+    {label:'How to play',disabled:!betweenBalls,open:()=>setHowTo(true)},
     {label:`Debug · ${debug?'ON':'OFF'}`,pressed:debug,open:onDebug,keepOpen:true},
    ]}/>
    <section className="batting-score" aria-label="Live score">
@@ -104,6 +107,7 @@ export default function BattingHud({modes,game,beginner,onAssist,phoneStatus,cal
    </>}
    <small className="dialog-key-help">Esc to close Â· Tab to move between buttons</small>
   </div></div>}
+  {howTo&&<PlayGuide onClose={()=>{setHowTo(false);onSuspend(false)}}/>}
   {page!==null&&<GuidedSetup firstVisit={initialOnboarding}
    status={{webcamConnected,webcamCalibrated,phoneConnected:phoneStatus==='CONNECTED',phoneCalibrated:calibrated}}
    onComplete={start} onClose={initialOnboarding?start:close}/>}
