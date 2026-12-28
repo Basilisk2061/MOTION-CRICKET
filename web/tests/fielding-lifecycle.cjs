@@ -69,7 +69,11 @@ function sweep(offset,speed,height=.056,moving=false){
 }
 for(const height of [.056,1.2]){
  assert(sweep(.1,5,height).u.captureBall)
- assert(sweep(.85,5,height).u.captureBall,'reacted slow stretch is secure, not unconditional parry')
+ // Extended reach stops a ball, but only normal reach allows clean possession.
+ assert(sweep(height<.1?.71:.61,5,height).u.captureBall)
+ const stretch=sweep(.85,5,height)
+ assert(!stretch.u.captureBall && stretch.v.length()<5)
+ assert.equal(stretch.f.debugContact.result,height<.1?'DEFLECT':'PARRY')
  const hard=sweep(.1,60,height);assert(!hard.u.captureBall);assert(hard.v.length()<3)
  assert.equal(sweep(1.001,60,height).v.z,60)
  for(const x of [.7,.9,.999,1.001,1.2]){
@@ -88,5 +92,9 @@ for(const f of first.fielders)f.position.set(50+f.id,0,50)
 owner.position.set(0,0,0);owner.state='REACTING';owner.reactionDelay=1
 first.update(.05,end,vel,true);assert(vel.length()<2)
 const renderer=fs.readFileSync(path.join(__dirname,'../src/Fielders.tsx'),'utf8')
-assert(renderer.includes('useFrame(() => {'),'render transform synchronizes after priority-0 simulation')
+const character=fs.readFileSync(path.join(__dirname,'../src/CricketCharacter.tsx'),'utf8')
+assert(renderer.includes('root.position.copy(fielder.position)') && renderer.includes('<CricketCharacter'))
+const renderFrame=character.indexOf('useFrame(('),sync=character.indexOf('update(root.current!'),mix=character.indexOf('player.mixer.update(dt)')
+assert(renderFrame>=0 && renderFrame<sync && sync<mix && mix<character.indexOf('onSocket?.(player.socket'))
 console.log('PASS: slow/zero-speed live chase and pickup -> scoring -> next delivery; boundary/catch/wicket; invalid/120s failsafe; reach sweep/height/speed boundary; first shot-frame sweep')
+

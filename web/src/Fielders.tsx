@@ -2,7 +2,8 @@ import { useMemo, useRef } from 'react'
 import { Vector3 } from 'three'
 import CricketCharacter from './CricketCharacter'
 import { FIELDING, type Fielder, type FieldingController } from './fielding'
-import { facingError, FIELDER_THROW_RELEASE_YAW, playerYaw, turnPlayer } from './playerFacing'
+import { GroundStride } from './groundStride'
+import { FIELDER_THROW_RELEASE_YAW, playerYaw, turnPlayer } from './playerFacing'
 
 type Presentation = {
   onSocket: (owner: string, position: Vector3) => void
@@ -16,6 +17,7 @@ type Presentation = {
 
 function SingleFielder({ fielder, onSocket, paused, batsman, ball, returnTarget, celebrationTime, wicketCatch }: { fielder: Fielder } & Presentation) {
   const previous = useMemo(() => fielder.position.clone(), [fielder])
+  const stride = useMemo(() => new GroundStride(), [fielder])
   const yaw = useRef<number | null>(null)
   const collectionYaw = useRef(0)
   const age = useRef(0)
@@ -36,7 +38,7 @@ function SingleFielder({ fielder, onSocket, paused, batsman, ball, returnTarget,
     const preparing = !wicketCatch() && fielder.state === 'COLLECTING' && age.current >= (fielder.captureAirborne ? .22 : FIELDING.COLLECTION_TIME)
     let target = readyYaw
     switch (fielder.state) {
-      case 'REACTING': target = playerYaw(ball.x - x, ball.z - z, current); break
+      case 'REACTING': target = playerYaw(fielder.target.x - x, fielder.target.z - z, playerYaw(ball.x-x,ball.z-z,current)); break
       case 'CHASING': target = moving ? playerYaw(dx, dz) : current; break
       case 'COLLECTING':
         if (age.current === 0) {
@@ -48,7 +50,15 @@ function SingleFielder({ fielder, onSocket, paused, batsman, ball, returnTarget,
       case 'THROWING': target = throwRootYaw; break
       case 'RECOVERING': if (moving) target = playerYaw(dx, dz); break
     }
-    const facing = turnPlayer(current, target, dt)
+    const travelling = fielder.state === 'CHASING' || fielder.state === 'RECOVERING'
+    // The predicted intercept can drift back under a stationary receiver
+    // as the rolling ball approaches. Keep facing the ball for this last step.
+    const receiving = fielder.state === 'CHASING' && fielder.distanceToBall < 1.5 &&
+      Math.hypot(dx,dz) < 1.1*Math.min(dt,.05)
+    if (receiving) target = playerYaw(ball.x-x,ball.z-z,current)
+    const step = travelling && !receiving ? stride.step(dx,dz,Math.min(.05,dt),current) : null
+    if (!travelling || receiving) stride.reset()
+    const facing = step?.motion ? step.yaw : turnPlayer(current, target, dt)
     root.rotation.y = yaw.current = facing
     previous.copy(fielder.position)
     if (fielder.state === 'COLLECTING') {
@@ -72,10 +82,7 @@ function SingleFielder({ fielder, onSocket, paused, batsman, ball, returnTarget,
     age.current = 0
     const celebrating = celebrationTime(fielder.id)
     if (celebrating !== null) return { clip: 'celebrate', once: true, time: celebrating }
-    if (moving && fielder.state === 'CHASING' && Math.abs(facingError(facing,target)) < Math.PI / 3)
-      return { clip: 'run' }
-    if (moving && fielder.state === 'RECOVERING') return { clip: 'jog' }
-    return { clip: 'fielder_ready' }
+    return step?.motion ?? { clip: 'fielder_ready' }
   }} />
 }
 

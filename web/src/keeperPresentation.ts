@@ -43,6 +43,7 @@ export class KeeperPresentation {
   private diveAge=0
   private diveCommitted=false
   private diveTarget: ReturnType<typeof edgeIntercept> = null
+  contactIn = Infinity
   catchActive=false
   mode: 'IDLE'|'NORMAL_KEEPING'|'EDGE_REACTION'='IDLE'
   update(ball:KeeperBall,dt:number) {
@@ -68,6 +69,7 @@ export class KeeperPresentation {
       this.diveCommitted&&this.diveAge<KEEPER_REACH.diveSeconds,
       !this.diveCommitted||this.diveAge<KEEPER_REACH.diveSeconds)
     const intercept = prediction?.reachable ? prediction : null
+    this.contactIn = intercept?.time ?? Infinity
     let body=this.position.clone(),target=this.reach.clone()
     if(this.state==='RECOVER') {body.copy(home);target.set(0,.56,KEEPER.gloveZ)}
     else if(intercept && intercept.time <= .38 && (this.mode==='NORMAL_KEEPING'||this.contactAge>=KEEPER_REACH.reaction)) {

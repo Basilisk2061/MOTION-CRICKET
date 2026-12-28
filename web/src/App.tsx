@@ -1,3 +1,5 @@
+import ShotPanel, { ShotClock } from './ShotPanel'
+import type { ShotReport } from './shotAnalysis'
 import { CameraPeek, RemoteGate, type RemoteMode } from './remoteControls'
 import { localVisualDiagnostics } from './localVisualDiagnostics'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -27,7 +29,7 @@ import {
 } from './controller'
 
 import { Delivery, DELIVERY } from './delivery'
-import { LANDING_LEAD_SECONDS, predictDeliveryLanding } from './deliveryLanding'
+import { markerScale } from './deliveryLanding'
 import { hasWicketCinematic, WICKET_CINEMATIC_MS, wicketCelebrationDelay } from './wicketCelebration'
 
 import { phoneStatus } from './phone'
@@ -87,7 +89,7 @@ import ModeOverlay from './ModeOverlay'
 import MainMenu from './MainMenu'
 import BowlingLab from './BowlingLab'
 import BattingHud from './BattingHud'
-import { HELP_KEYS, hasSeen, battingFeedback } from './battingHelp'
+import { HELP_KEYS, hasSeen } from './battingHelp'
 import { PhoneGesture } from './PlayGuide'
 import { MatchLoading, MatchReady, preloadMatch } from './MatchLoading'
 import BatCallHintClock from './BatCallHintClock'
@@ -191,6 +193,9 @@ function Play({
   const ball =
     useRef<Mesh>(null)
   const landingMarker = useRef<Group>(null)
+  useEffect(()=>{
+    if(suspended && landingMarker.current)landingMarker.current.visible=false
+  },[suspended])
   const celebration = useRef<{ result: string | null; elapsed: number; fielders: Set<number> }>({
     result: null, elapsed: 0, fielders: new Set(),
   })
@@ -1415,17 +1420,9 @@ game.step(
     const mesh = ball.current
     const marker = landingMarker.current
     if (marker) {
-      const plan = game.plan
-      const landing = !pauseCharacters() && game.state === 'BOWLING' && game.released &&
-        !game.bounced && !game.outcome && plan
-        ? predictDeliveryLanding(game.position, game.velocity, T.groundY + DELIVERY.radius,
-            plan.flightGravity, plan.swingAcceleration, -.65, marker.position)
-        : null
-      marker.visible = landing !== null
-      if (landing !== null) {
-        marker.position.y = T.groundY + .001
-        marker.scale.setScalar(.72 + .28 * Math.min(1, (LANDING_LEAD_SECONDS - landing) / .09))
-      }
+      const scale=markerScale(game,pauseCharacters() || wicketPresentation() || replay.inputBlocked,marker.position)
+      marker.visible=scale>0
+      if(scale)marker.scale.setScalar(scale)
     }
     if (!mesh || pauseCharacters()) return
     const socket = ballSocket.current
@@ -1600,6 +1597,7 @@ export default function App() {
   const [remoteMenu,setRemoteMenu]=useState<'PAUSE'|'RESUME'|null>(null)
   const [menuPaused,setMenuPaused]=useState(false)
   const remote=useMemo(()=>new RemoteGate(),[game])
+  const [report,setReport]=useState<ShotReport|null>(null)
   const callHint=useRef<HTMLDivElement>(null)
   const [loading,setLoading]=useState(false)
   const suspended=onboarding||helpPaused||loading
@@ -1876,6 +1874,7 @@ export default function App() {
       >
         <Stadium animatedWicket cinematic={!!introduction || wicketStart!==null || replay.playing} />
         {loading && <MatchReady onReady={()=>setLoading(false)}/>}
+        <ShotClock game={game} show={setReport} blocked={suspended||menuPaused||introPending||wicketPending||replay.inputBlocked||session.complete}/>
         <BatCallHintClock key={Number(helpPaused)} element={callHint} ready={()=>
           !suspended && !menuPaused && !introPending && !wicketPending && !replay.inputBlocked && !axes && source==='PHONE' &&
           modes.status==='PLAYING' && !session.complete && game.state==='READY' &&
@@ -2285,33 +2284,8 @@ export default function App() {
       )}
 
 
-      {!onboarding && !session.complete && !game.match.result && game.quality &&
-        game.age <
-          T.qualitySeconds &&
-        game.camera ===
-          'BALL_FOLLOW' && (
-          <div key={session.totalLegalBalls + ":timing"} className={`hit-quality is-timing ${game.quality === 'SWEET' ? 'is-sweet' : ''}`} role="status">
-            {game.quality ===
-            'SWEET'
-              ? 'SWEET TIMING'
-              : game.quality}
-            <small className="feedback-detail">{battingFeedback(game)?.detail}</small>
-
-            {axes &&
-              game.assistedHit && (
-                <div
-                  style={{
-                    fontSize: 13,
-                    letterSpacing:
-                      '.05em',
-                  }}
-                >
-                  ASSISTED CONTACT
-                </div>
-              )}
-          </div>
-        )}
-
+      {report && report===game.shotReport && !suspended && !menuPaused && !introPending &&
+        !wicketPending && !replay.inputBlocked && !session.complete && <ShotPanel shot={report}/>}
 
       {!onboarding && (!session.complete || wicketHolding || wicketPending) && game.match.result &&
         game.state !==
@@ -2325,7 +2299,6 @@ export default function App() {
                 game.match.result === 'DOT' ? 'is-dot' : ''}`}
           >
             {game.match.result === 'DOT' ? 'DOT BALL' : game.match.result}
-            <small className="feedback-detail">{battingFeedback(game)?.detail}</small>
           </div>
         )}
 

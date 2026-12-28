@@ -33,7 +33,7 @@ export default function MicroTurf({high}:{high:boolean}){
         float fade=1.-smoothstep(2.3,5.,length(vec3(blade.x,0.,blade.y)-cameraPosition));
         fade*=1.-smoothstep(3.2,5.1,length(blade.xy-vec2(0.,.35)));
         float tip=position.y;
-        float nap=sin(blade.x*.98175);
+        float nap=sin(blade.x*1.18);
         vec2 bend=dir*.003+vec2(0.,nap*.003);
         vec2 offset=vec2(-dir.y,dir.x)*position.x*.00155+bend*tip;
         vec3 transformed=vec3(blade.x+offset.x*fade,tip*(.008+.007*blade.w)*fade,blade.y+offset.y*fade);

@@ -82,10 +82,32 @@ export function finish(kind:'cloud'|'grass'|'pitch'|'paint'|'perimeter'){
         g.fillStyle='#85674829';g.fillRect(rand()*w,rand()*h,1+rand()*3,rand()*4)
       }
     }else{
-      for(let i=0;i<640;i++){
-        const a=rand()*6.28,r=158+rand()*98
-        spot(512+r*Math.cos(a),512+1.12*r*Math.sin(a),5+rand()*24,rand()<.54?'#233d24':'#ac9359',.35)
+      // The perimeter canvas is centred at midfield, with +Z down.
+      g.save()
+      g.translate(512,512);g.scale(-1024/360,1024/360)
+      const apron=new Path2D('M-67 -48 Q-51 -83 0 -75 Q41 -75 57 -36 Q77 21 34 56 Q-10 87 -40 42 Q-58 22 -67 -48Z')
+      g.fillStyle='#9b8866';g.fill(apron)
+      for(let i=0;i<3800;i++){
+        const a=rand()*Math.PI*2,r=52+rand()*20
+        spot(r*Math.cos(a),r*1.1*Math.sin(a),2+rand()*10,rand()<.51?'#324a24':'#b39e76',.44)
       }
+      const route=new Path2D('M-78 -84 Q-83 -54 -77 -30 L-60 11 Q-47 54 -15 59 Q9 83 30 50 Q81 16 61 -28 Q48 -60 21 -66 L-6 -64 L-12 -74 L-36 -70 L-59 -61 M-11 -74 L-7 -84 M-60 11 L-89 24 M33 47 L43 80 M55 -31 L84 -53 M-60 -11 L-57 1 L-43 2 M-16 65 L-16 43')
+      g.lineJoin='round'
+      for(const width of [5,3.8,2.9]){
+        g.lineWidth=width;g.strokeStyle=width===5?'#695d47':'#bca886';g.stroke(route)
+      }
+      g.fillStyle='#928e80'
+      g.fillRect(-26,-73,14,11);g.fillRect(6,-63,21,8)
+      for(let i=0;i<2000;i++){
+        const a=rand()*6.283,r=70+rand()*68
+        spot(Math.cos(a)*r,Math.sin(a)*r,3+rand()*9,rand()<.7?'#203c25':'#647e48',.43)
+      }
+      for(let i=0;i<29000;i++){
+        const x=rand()*156-78,y=rand()*164-82
+        g.fillStyle=rand()<.5?'#34291432':'#fce4b92a'
+        if(Math.hypot(x,y)<62+rand()*16)g.fillRect(x,y,rand()*.8,.4)
+      }
+      g.restore()
     }
   }
   const tex=new CanvasTexture(c)

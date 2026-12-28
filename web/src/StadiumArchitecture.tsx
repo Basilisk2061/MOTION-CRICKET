@@ -51,13 +51,13 @@ export function PerimeterFence() {
     const all: StadiumPiece[] = []
     for(let i=0;i<80;i++){
       // Paired gaps around the access roads in the pavilion and near stand.
-      if ([18,19,20,21,58,59,60,61].includes(i)) continue
+      if (i>=17 && i<=22 || i<=6 || i>=51) continue
       const a=i*Math.PI/40,b=(i+1)*Math.PI/40
       const p=polar(55,a,.68)
       all.push({position:p.toArray(),size:[.08,1.36,.08]})
       for(const height of [.25,.75,1.28]) all.push(beam(polar(55,a,height),polar(55,b,height),.045))
     }
-    for(const i of [18,21,58,61]){
+    for(const i of [16,23,7,50]){
       const a=i*Math.PI/40,p=polar(55,a,.90)
       all.push({position:p.toArray(),size:[.14,1.8,.14]})
       all.push(beam(polar(55,a,1.65),polar(55,a+(i%2?-.08:.08),1.65),.07))

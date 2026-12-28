@@ -1,3 +1,4 @@
+import { analyseShot, SwingReview, type ShotReport } from './shotAnalysis'
 import { Quaternion, Vector3 } from 'three'
 import { pointVelocity } from './phone'
 import { MatchResult, poweredExit, swingPower, type Glove } from './matchResult'
@@ -782,6 +783,9 @@ export class Delivery {
 
 
 
+  private readonly review = new SwingReview()
+  shotReport: ShotReport | null = null
+  shotTime = 0
   quality: HitQuality | null = null
 
 
@@ -946,6 +950,8 @@ fieldingReturn = false
 
     this.released = false
 
+    this.review.reset()
+    this.shotReport = null
     this.quality = null
 
     this.assistedHit = false
@@ -1022,6 +1028,7 @@ fieldingReturn = false
 
   ) {
 
+    const measured = canHit && (!context || context.source === "MEASURED" && !context.reacquiring && !!motion)
     const frameDt = dt
 
 
@@ -1507,6 +1514,9 @@ fieldingReturn = false
 
 
 
+      if (!this.outcome && this.position.z >= -4.5 && i === steps-1) {
+        this.review.record(after,this.position,this.bowlingTime,measured,context?.swingActive??false)
+      }
       const beginnerPhone =
 
         this.deliveryBeginner && !!context
@@ -2309,6 +2319,8 @@ fieldingReturn = false
 
 
 
+          const arrival = this.velocity.clone()
+          const impactZ = start.z + (this.position.z-start.z)*contact.fraction
           const relative =
 
             this.velocity
@@ -2880,6 +2892,8 @@ const shotDirection =
 
 
 
+          this.shotReport = analyseShot(this.quality, contact.local, impactZ, arrival,
+            this.velocity, batVelocity, rotation, !candidate.historyAge && measured, this.assistedHit)
           this.finish('HIT')
 
 
@@ -3069,6 +3083,8 @@ const shotDirection =
 
   ) {
 
+    this.shotTime = this.bowlingTime
+    if (outcome === 'MISSED') this.shotReport = this.review.review(this.bounced ? this.bouncePosition.z : null)
     this.outcome = outcome
 
     this.state = outcome

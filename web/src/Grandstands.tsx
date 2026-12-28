@@ -9,7 +9,11 @@ import KirtipurBackdrop from './KirtipurBackdrop'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
-const STANDS = [{start:-.54,length:1.40,rows:8}, {start:1.15,length:2.70,rows:13}, {start:5.17,length:.50,rows:7}]
+// Photo-space footprints projected onto the gameplay ellipse about (0,-9).
+const STANDS = [
+  {start:Math.PI-1.30,length:2.075,rows:14,bays:11},
+  {start:Math.PI-2.79,length:.665,rows:11,bays:4},
+]
 const rowAt=(row:number)=>({r:39+row*.86+(row>=8?2:0),y:row<8?1.7+row*.5:6.7+(row-8)*.6})
 
 // Closed radial blocks give stands real volume, including end walls and risers.
@@ -39,7 +43,7 @@ function labelTexture(lines:string[],background='#222728') {
 type Shade = MeshStandardMaterial['onBeforeCompile']
 let sharedGrain: CanvasTexture | undefined
 
-const bayCount=(stand:typeof STANDS[number])=>Math.ceil(stand.length*39/12)
+const bayCount=(stand:typeof STANDS[number])=>stand.bays
 const point=(r:number,a:number,y:number)=>new Vector3(Math.cos(a)*r,y,Math.sin(a)*r*1.2-9)
 
 function Crowd({ shade }: { shade: Shade }) {
@@ -64,7 +68,9 @@ function Crowd({ shade }: { shade: Shade }) {
       const a=stand.start+bay*width+margin+(seat%count+.5)/count*(width-2*margin)
       const p=point(r+.48,a,y)
       return {x:p.x,z:p.z,y,angle:Math.atan2(-Math.cos(a),-Math.sin(a)*1.2),
-        color:(seat*7+row*3+index)%6,section:(bay+index)%5}
+        color:(seat*7+row*3+index)%6,section:((seat%count+.5)/count < (row<8
+          ? [.17,.25,.13,.33,.19,.27,.16,.22,.35,.12,.21][bay]
+          : [.38,.24,.43,.25,.32,.45,.21,.34,.28,.42,.31][bay]))?1:0}
     })
   }).flat()),[])
   const spectators=useMemo(()=>seats.filter((_,i)=>i%11<3),[seats])
@@ -74,7 +80,7 @@ function Crowd({ shade }: { shade: Shade }) {
       o.position.set(s.x,s.y,s.z);o.rotation.y=s.angle
       o.scale.set(1,1,1);o.updateMatrix()
       chairs.current!.setMatrixAt(i,o.matrix)
-      chairs.current!.setColorAt(i,new Color(['#e6b335','#c44c3d','#e6b335','#ebeadc','#c44c3d'][s.section]).multiplyScalar(.95+.07*Math.sin(i*43.31)))
+      chairs.current!.setColorAt(i,new Color(['#f2c338','#cd4630'][s.section]).multiplyScalar(.95+.07*Math.sin(i*43.31)))
     })
     spectators.forEach((s,i)=>{
       o.position.set(s.x,s.y,s.z);o.rotation.y=s.angle
@@ -94,8 +100,8 @@ function Crowd({ shade }: { shade: Shade }) {
     <instancedMesh ref={heads} args={[undefined,undefined,spectators.length]}><sphereGeometry args={[1,6,4]} /><meshStandardMaterial color="#a18b71" roughness={1} /></instancedMesh>
   </>
 }
-function Stand({stand,shade,covered}:{stand:typeof STANDS[number];shade:Shade;covered:boolean}) {
-  const {geometry,roof,rails,supports}=useMemo(()=>{
+function Stand({stand,shade}:{stand:typeof STANDS[number];shade:Shade}) {
+  const {geometry,rails}=useMemo(()=>{
     const base=STADIUM_TERRAIN_Y-.08
     const last=rowAt(stand.rows-1), back=last.r+2.4
     const slabs=[sector(36.85,39,base,.024,stand.start,stand.length)]
@@ -105,7 +111,7 @@ function Stand({stand,shade,covered}:{stand:typeof STANDS[number];shade:Shade;co
       const outer=row===stand.rows-1?back:next.r
       slabs.push(sector(r,outer,base,y,stand.start,stand.length))
     }
-    const rails:StadiumPiece[]=[], supports:StadiumPiece[]=[]
+    const rails:StadiumPiece[]=[]
     const bays=bayCount(stand), width=stand.length/bays
     for(let bay=1;bay<bays;bay++){
       const a=stand.start+bay*width
@@ -130,34 +136,15 @@ function Stand({stand,shade,covered}:{stand:typeof STANDS[number];shade:Shade;co
         step(next.r-.43,next.r,current.y-.004,(current.y+next.y)/2)
       }
     }
-    const panels:BufferGeometry[]=[]
-    if(covered){
-      const front=rowAt(stand.rows-5).r, height=last.y+3.25
-      const start=stand.start+width, length=width*(bays-2)
-      const roofY=(r:number)=>height+(r-front)*.11
-      for(let r=front;r<back-.001;r+=.24){
-        const mid=Math.min(r+.12,back), end=Math.min(r+.24,back)
-        if(mid>r) panels.push(sector(r,mid,roofY(r)-.045,roofY(r),start,length,.11+.04/(mid-r)))
-        if(end>mid) panels.push(sector(mid,end,roofY(mid)-.005,roofY(mid)+.04,start,length,.11-.04/(end-mid)))
-      }
-      for(let bay=1;bay<bays;bay++){
-        const a=stand.start+bay*width
-        const top=point(back-.32,a,roofY(back-.32))
-        supports.push(beam(point(back-.32,a,last.y),top,.15),
-          beam(top,point(front,a,height),.13),
-          beam(point(back-.32,a,last.y+1.9),point(back-2.2,a,roofY(back-2.2)),.10))
-      }
-    }
-    const geometry=mergeGeometries(slabs), roof=panels.length?mergeGeometries(panels):null
-    for(const part of [...slabs,...panels]) part.dispose()
-    return {geometry,roof,rails,supports}
-  },[stand,covered])
-  useEffect(()=>()=>{geometry.dispose();roof?.dispose()},[geometry,roof])
+    const geometry=mergeGeometries(slabs)
+    for(const part of slabs) part.dispose()
+    return {geometry,rails}
+  },[stand])
+  useEffect(()=>()=>geometry.dispose(),[geometry])
   return <>
     <mesh geometry={geometry} castShadow receiveShadow><meshStandardMaterial color="#a39e91" roughness={.95} side={2} onBeforeCompile={shade} customProgramCacheKey={()=>"tu-concrete"} /></mesh>
     <StadiumPieces pieces={rails} color="#89918e" roughness={.48} metalness={.35} />
-    {roof&&<><mesh geometry={roof} castShadow receiveShadow><meshStandardMaterial color="#777e7c" roughness={.64} metalness={.28} side={2} /></mesh>
-      <StadiumPieces pieces={supports} color="#5f6765" /></>}
+
   </>
 }
 function Floodlights() {
@@ -172,14 +159,18 @@ function Floodlights() {
     })
     return pieces
   },[])
-  return <>{[-1,1].flatMap(x=>[-1,1].map(z=><group key={`${x}:${z}`} position={[x*34,0,z*36-9]} rotation={[0,Math.atan2(-x,-z),0]}>
+  const lamps=useMemo(()=>Array.from({length:15},(_,i):StadiumPiece=>({
+    position:[(i%5-2)*.76,19.3+Math.floor(i/5)*.7,.20],size:[.56,.51,.34]
+  })),[])
+  const lenses=useMemo(()=>lamps.map(({position:[x,y]}):StadiumPiece=>({
+    position:[x,y,.38],size:[.46,.40,.014]
+  })),[lamps])
+  return <>{[[-32,65],[-68,-6],[-36,-79],[32,-85],[70,-13],[36,62]].map(([x,z])=><group key={x} position={[x,STADIUM_TERRAIN_Y,z]} rotation={[0,Math.atan2(-x,-9-z),0]}>
     <StadiumPieces pieces={lattice} color="#909f9a" metalness={.32} roughness={.54} />
     <mesh position={[0,20,0]}><boxGeometry args={[4.2,2.5,.25]} /><meshStandardMaterial color="#435d62" /></mesh>
-    {Array.from({length:15},(_,i)=><group key={i} position={[(i%5-2)*.76,19.3+Math.floor(i/5)*.7,.20]}>
-      <mesh><boxGeometry args={[.56,.51,.34]} /><meshStandardMaterial color="#657475" /></mesh>
-      <mesh position={[0,0,.18]}><planeGeometry args={[.46,.40]} /><meshStandardMaterial color="#e0e4d9" roughness={.32} /></mesh>
-    </group>)}
-  </group>))}</>
+    <StadiumPieces pieces={lamps} color="#657475" />
+    <StadiumPieces pieces={lenses} color="#e0e4d9" roughness={.32} />
+  </group>)}</>
 }
 export default function Grandstands() {
   const logo=useLoader(TextureLoader,"/motion-cricket-logo.png")
@@ -188,7 +179,6 @@ export default function Grandstands() {
   const concrete=useMemo(()=>stadiumMaterial(grain,"mix(.72,1.,smoothstep(0.,2.8,contactY))",.21),[grain])
   const chair=useMemo(()=>stadiumMaterial(grain,"mix(.80,1.,smoothstep(-.5,.3,contactY))",.09),[grain])
   const score=useMemo(()=>labelTexture(['TU CRICKET GROUND','KIRTIPUR, NEPAL']),[])
-  const path=useMemo(()=>sector(55.6,58,STADIUM_TERRAIN_Y-.01,STADIUM_TERRAIN_Y+.025,0,Math.PI*2),[])
   useEffect(()=>{logo.colorSpace=SRGBColorSpace;logo.anisotropy=4;logo.needsUpdate=true},[logo])
   useEffect(()=>{
     const anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
@@ -197,32 +187,26 @@ export default function Grandstands() {
       grain.needsUpdate=true
     }
   },[grain,renderer])
-  useEffect(()=>()=>{score.dispose();path.dispose()},[score,path])
+  useEffect(()=>()=>{score.dispose()},[score])
   return <>
-    <mesh geometry={path} receiveShadow><meshStandardMaterial color="#827963" roughness={1} onBeforeCompile={concrete} customProgramCacheKey={()=>"tu-concrete"} /></mesh>
-    {STANDS.map((stand,i)=><Stand key={i} stand={stand} shade={concrete} covered={i===0} />)}<Crowd shade={chair} /><Floodlights /><KirtipurBackdrop grain={grain} /><PerimeterFence />
-    <group position={[0,6.45,-58.6]}>
+    {STANDS.map((stand,i)=><Stand key={i} stand={stand} shade={concrete} />)}<Crowd shade={chair} /><Floodlights /><KirtipurBackdrop grain={grain} /><PerimeterFence />
+    <group position={[0,7+STADIUM_TERRAIN_Y,-54]}>
       <mesh><boxGeometry args={[11,2.4,.35]} /><meshStandardMaterial color="#9aa8a2" /></mesh>
       <mesh position={[0,0,.19]}><planeGeometry args={[10.56,2.2]} /><meshBasicMaterial map={score} toneMapped={false} /></mesh>
     </group>
-    {/* The pavilion's solid plinth ends below the first row of windows. */}
-    {[-8.4,8.4].map(x=><group key={x} position={[x,.48,-57.97]}>
-      <mesh><boxGeometry args={[1.96,.87,.06]}/><meshStandardMaterial color="#171717"/></mesh>
-      <mesh position={[0,0,.034]}><planeGeometry args={[1.8,1.8*490/1120]}/><meshBasicMaterial map={logo} alphaTest={.25} toneMapped={false}/></mesh>
-    </group>)}
     {/* Separate fascia mounts sit below the first deck, between stair aisles. */}
     {[STANDS[0].start+.43,STANDS[1].start+.43].map(a=><group key={a}
       position={[Math.cos(a)*38.91,.93,Math.sin(a)*38.91*1.2-9]} rotation={[0,-a-Math.PI/2,0]}>
       <mesh><boxGeometry args={[2.68,1.17,.13]}/><meshStandardMaterial color="#171717"/></mesh>
       <mesh position={[0,0,.070]}><planeGeometry args={[2.48,2.48*490/1120]}/><meshBasicMaterial map={logo} alphaTest={.25} toneMapped={false}/></mesh>
     </group>)}
-    <group position={[0,0,-54]}>
+    {[-54,36].map(z=><group key={z} position={[0,STADIUM_TERRAIN_Y,z]}>
       <mesh position={[0,.25,0]}><boxGeometry args={[10,.5,1.1]} /><meshStandardMaterial color="#a5b0a4" /></mesh>
-      {Array.from({length:8},(_,i)=><mesh key={i} position={[(i-3.5)*1.15,3.1,0]}><boxGeometry args={[1.12,5.4,.22]} /><meshStandardMaterial color="#242729" roughness={1} /></mesh>)}
-      {[.57,5.74].map(y=><mesh key={y} position={[0,y,-.19]}><boxGeometry args={[9.5,.12,.22]} /><meshStandardMaterial color="#687775" /></mesh>)}
-      {[-4.65,4.65].map(x=><mesh key={x} position={[x,3.1,0]}><boxGeometry args={[.12,5.7,.35]} /><meshStandardMaterial color="#778e85" /></mesh>)}
-    </group>
-    {[.19,1.76,3.33,4.90].map(a=><group key={a} position={[Math.cos(a)*37.1,.52,Math.sin(a)*37.1*1.2-9]} rotation={[0,-a-Math.PI/2,0]}>
+      {Array.from({length:8},(_,i)=><mesh key={i} position={[(i-3.5)*1.15,3.15,0]}><boxGeometry args={[1.12,5.3,.22]} /><meshStandardMaterial color="#242729" roughness={1} /></mesh>)}
+      {[.57,5.74].map(y=><mesh key={y} position={[0,y,-.22]}><boxGeometry args={[9.5,.12,.22]} /><meshStandardMaterial color="#687775" /></mesh>)}
+      {[-4.65,4.65].map(x=><mesh key={x} position={[x,3.35,0]}><boxGeometry args={[.12,5.7,.35]} /><meshStandardMaterial color="#778e85" /></mesh>)}
+    </group>)}
+    {[.15,1.15,3.33,4.44].map(a=><group key={a} position={[Math.cos(a)*37.1,.52,Math.sin(a)*37.1*1.2-9]} rotation={[0,-a-Math.PI/2,0]}>
       <mesh><boxGeometry args={[3.2,.96,.15]} /><meshStandardMaterial color="#171717" /></mesh>
       <mesh position={[0,0,.081]}><planeGeometry args={[2.06,2.06*490/1120]} /><meshBasicMaterial map={logo} alphaTest={.25} toneMapped={false} /></mesh>
     </group>)}

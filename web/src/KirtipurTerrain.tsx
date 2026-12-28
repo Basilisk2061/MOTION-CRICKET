@@ -65,7 +65,7 @@ function Terrain(){
         onBeforeCompile={shader=>{
           // Compress only terrain depth beyond the stadium, preserving perspective and depth ordering.
           shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',
-            '#include <project_vertex>\n if(gl_Position.w>130.) gl_Position.z=gl_Position.w-.016*pow(130./gl_Position.w,1.25);')
+            '#include <project_vertex>\n if(projectionMatrix[2][2]<-1.00025 && gl_Position.w>130.) gl_Position.z=gl_Position.w-.016*pow(130./gl_Position.w,1.25);')
           if(alpine(name)) shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight=mix(outgoingLight,diffuseColor.rgb,.68);'+String.fromCharCode(10)+'#include <opaque_fragment>')
           shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',
             'outgoingLight=mix(outgoingLight,vec3(.18,.35,.56),'+air+');\n#include <opaque_fragment>')

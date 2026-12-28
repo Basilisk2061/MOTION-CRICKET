@@ -52,5 +52,7 @@ for(const mode of ['passive','reacting','active']){
 }
 const app=fs.readFileSync(path.join(__dirname,'../src/App.tsx'),'utf8')
 assert(app.indexOf('game.step(')<app.indexOf('fielding.update('))
-assert(app.indexOf('fielding.update(')<app.indexOf('ball.current.position.copy('))
+// The rendered ball now resolves possession through the post-mixer handoff.
+const resolve=app.indexOf('const target = socket?.position ?? game.position')
+assert(app.indexOf('fielding.update(')<resolve && resolve<app.indexOf('mesh.position.copy(target).add(ballHandoff.offset)'))
 console.log('PASS: real Delivery -> fielding -> render -> next physics; passive/reacting central moderate/hard blocks, active catch, outside miss, same ball and unchanged owner')

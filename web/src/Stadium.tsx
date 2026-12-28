@@ -42,8 +42,14 @@ export default function Stadium({animatedWicket=false,menu=false,cinematic=false
   const [pitchNormal,pitchRough] = useMemo(()=>groundDetail('pitch'),[])
   const surroundings = useMemo(() => {
     const half = STADIUM_TERRAIN_SIZE / 2
-    const outline = new Shape().moveTo(-half,-half).lineTo(half,-half)
-      .lineTo(half,half).lineTo(-half,half).closePath()
+    const outline = new Shape()
+    for(let i=0;i<160;i++){
+      const a=i*Math.PI/80
+      const r=half-17+6*Math.sin(7*a)+4*Math.cos(11*a)
+      if(i===0)outline.moveTo(r,0)
+      else outline.lineTo(r*Math.cos(a),r*Math.sin(a))
+    }
+    outline.closePath()
     const hole = new Path()
     for(let i=0;i<96;i++){
       const angle = i * 2 * Math.PI / 96
@@ -108,7 +114,13 @@ export default function Stadium({animatedWicket=false,menu=false,cinematic=false
       </mesh>
     )}
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, STADIUM_TERRAIN_Y, STADIUM_TERRAIN_CENTER_Z]} receiveShadow>
-      <primitive object={surroundings} attach="geometry" /><meshStandardMaterial map={finish("perimeter")} roughness={1} />
+      <primitive object={surroundings} attach="geometry" /><meshStandardMaterial map={finish("perimeter")} roughness={1} onBeforeCompile={shader=>{
+        // Fade the valley floor into the foot of the existing forested hills.
+        shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+          `#include <map_fragment>
+          float blend=smoothstep(.27,.39,length(vMapUv-.5));
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.039,.096,.027),blend);`)
+      }} />
     </mesh>
     {quality!=='Low' && !menu && <MicroTurf high={quality==='High'}/>}
     <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, T.groundY - .003, -9]} scale={[1, 1.2, 1]}>
@@ -120,7 +132,7 @@ export default function Stadium({animatedWicket=false,menu=false,cinematic=false
         shader.fragmentShader = 'uniform sampler2D fieldMask; varying vec2 fieldUV; varying float mowingX;\n' + shader.fragmentShader.replace('#include <map_fragment>',
           `#include <map_fragment>
           vec3 wear=texture2D(fieldMask,fieldUV).rgb;
-          float stripe=smoothstep(-.46,.46,sin(mowingX*.98175));
+          float stripe=smoothstep(-.46,.46,sin(mowingX*1.18));
           vec3 eye=normalize(cameraPosition-vec3(mowingX,0.,(0.5-fieldUV.y)*85.92-9.));
           // Opposite nap directions catch the low-angle light differently.
           float nap=(stripe-.5)*(.085+.115*eye.z+.035*eye.x);

@@ -7,7 +7,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { createBallSockets, type BallGrip } from './characterBall'
 
 import { applyPlayerAppearance } from './playerAppearance'
-export type PlayerMotion = { clip: string; once?: boolean; time?: number; grip?: BallGrip; gripContact?: Vector3; immediate?: boolean }
+export type PlayerMotion = { clip: string; once?: boolean; time?: number; grip?: BallGrip; gripContact?: Vector3; immediate?: boolean; blend?: number }
 
 export default function CricketCharacter({ initial, keeper = false, facing = 0, appearance, update, onSocket, paused }: {
   initial: string
@@ -36,13 +36,25 @@ export default function CricketCharacter({ initial, keeper = false, facing = 0, 
       }
       if ('isSkinnedMesh' in object) object.frustumCulled = false
     })
-    return { model, mixer: new AnimationMixer(model), socket: createBallSockets(model), position: new Vector3() }
+    // Keeper world travel comes from the interception controller. Remove
+    // the imported dive's fixed horizontal origin and catch's approach.
+    const clips = keeper ? asset.animations.map(source => {
+      if (source.name !== 'diving_catch' && source.name !== 'ball_catch_refined') return source
+      const clip = source.clone()
+      const hips = clip.tracks.find(track => track.name === 'mixamorigHips.position')
+      if (hips) for (let i=0;i<hips.values.length;i+=3) {
+        hips.values[i]=0
+        hips.values[i+1]=0
+      }
+      return clip
+    }) : asset.animations
+    return { clips, model, mixer: new AnimationMixer(model), socket: createBallSockets(model), position: new Vector3() }
   }, [asset, keeper, appearance, uniformMask])
   const active = useRef<AnimationAction | null>(null)
   const weights = useMemo(() => new Map<AnimationAction, number>(), [player])
 
   useLayoutEffect(() => {
-    const clip = asset.animations.find(clip => clip.name === initial)!
+    const clip = player.clips.find(clip => clip.name === initial)!
     active.current = player.mixer.clipAction(clip).play()
     weights.set(active.current, 1)
     player.mixer.update(0)
@@ -57,9 +69,9 @@ export default function CricketCharacter({ initial, keeper = false, facing = 0, 
   useFrame((_, dt) => {
     if (paused?.()) return
     const motion = update(root.current!, dt, player.model)
-    let clip = asset.animations.find(clip => clip.name === motion.clip)!
+    let clip = player.clips.find(clip => clip.name === motion.clip)!
     const finished = motion.time !== undefined && motion.time > clip.duration
-    if (finished) clip = asset.animations.find(clip => clip.name === initial)!
+    if (finished) clip = player.clips.find(clip => clip.name === initial)!
     const action = player.mixer.clipAction(clip)
     const once = !finished && !!motion.once
     if (action !== active.current) {
@@ -74,7 +86,7 @@ export default function CricketCharacter({ initial, keeper = false, facing = 0, 
       action.time = motion.time
     }
     // Blend from the current weights even if a state changes mid-transition.
-    const alpha = motion.immediate ? 1 : 1 - Math.exp(-dt / .045)
+    const alpha = motion.immediate ? 1 : 1 - Math.exp(-dt / (motion.blend ?? .045))
     let total = 0
     for (const [playing, weight] of weights) {
       const next = weight + ((playing === action ? 1 : 0) - weight) * alpha
